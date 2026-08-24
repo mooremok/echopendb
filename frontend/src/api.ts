@@ -1,4 +1,5 @@
 import {
+    BuildDataChanges,
     BuildDbUser,
     BuildTableDDL,
     DeleteDataSource,
@@ -52,6 +53,7 @@ export const api = {
     executeSQL: ExecuteSQL,
     getTableInfo: GetTableInfo,
     buildTableDDL: BuildTableDDL,
+    buildDataChanges: BuildDataChanges,
     buildDbUser: BuildDbUser,
     listCollations: ListCollations,
 }

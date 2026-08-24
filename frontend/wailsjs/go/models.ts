@@ -59,6 +59,20 @@ export namespace datasource {
 
 export namespace ddl {
 	
+	export class Cell {
+	    col: string;
+	    val?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Cell(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.col = source["col"];
+	        this.val = source["val"];
+	    }
+	}
 	export class OrigCol {
 	    name: string;
 	    type: string;
@@ -125,6 +139,132 @@ export namespace ddl {
 		    return a;
 		}
 	}
+	export class KeyChange {
+	    keys: Cell[];
+	
+	    static createFrom(source: any = {}) {
+	        return new KeyChange(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.keys = this.convertValues(source["keys"], Cell);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class InsertChange {
+	    cells: Cell[];
+	
+	    static createFrom(source: any = {}) {
+	        return new InsertChange(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.cells = this.convertValues(source["cells"], Cell);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class UpdateChange {
+	    keys: Cell[];
+	    sets: Cell[];
+	
+	    static createFrom(source: any = {}) {
+	        return new UpdateChange(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.keys = this.convertValues(source["keys"], Cell);
+	        this.sets = this.convertValues(source["sets"], Cell);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class DataChanges {
+	    updates: UpdateChange[];
+	    inserts: InsertChange[];
+	    deletes: KeyChange[];
+	
+	    static createFrom(source: any = {}) {
+	        return new DataChanges(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.updates = this.convertValues(source["updates"], UpdateChange);
+	        this.inserts = this.convertValues(source["inserts"], InsertChange);
+	        this.deletes = this.convertValues(source["deletes"], KeyChange);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class DbUserRequest {
 	    createDb: boolean;
 	    database: string;
@@ -155,6 +295,8 @@ export namespace ddl {
 	        this.table = source["table"];
 	    }
 	}
+	
+	
 	
 	export class Request {
 	    alter: boolean;

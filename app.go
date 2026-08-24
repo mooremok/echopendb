@@ -275,6 +275,16 @@ func (a *App) BuildDbUser(req ddl.DbUserRequest) (string, error) {
 	return ddl.BuildDbUser(req)
 }
 
+// BuildDataChanges 数据网格直接改数据：按数据源方言生成 DELETE/UPDATE/INSERT 语句（只生成不执行）。
+// 语句顺序固定为删除 → 更新 → 新增，前端逐条执行时按同一顺序对账已应用的改动。
+func (a *App) BuildDataChanges(dsID, tableName string, changes ddl.DataChanges) ([]string, error) {
+	ds, err := a.resolveDS(dsID)
+	if err != nil {
+		return nil, err
+	}
+	return ddl.BuildDataChanges(ds.Type == datasource.TypeMySQL, tableName, changes)
+}
+
 // ListCollations MySQL 建库表单的字符集/排序规则列表
 func (a *App) ListCollations(dsID string) ([]meta.CollationInfo, error) {
 	conn, ds, err := a.getConn(dsID, "")

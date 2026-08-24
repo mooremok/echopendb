@@ -5,6 +5,8 @@ import {sqlrun} from '../models';
 import {meta} from '../models';
 import {datasource} from '../models';
 
+export function BuildDataChanges(arg1:string,arg2:string,arg3:ddl.DataChanges):Promise<Array<string>>;
+
 export function BuildDbUser(arg1:ddl.DbUserRequest):Promise<string>;
 
 export function BuildTableDDL(arg1:ddl.Request):Promise<string>;
