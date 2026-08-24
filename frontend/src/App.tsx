@@ -27,6 +27,7 @@ export default function App() {
         const startX = e.clientX
         const startW = siderWidth
         let lastW = startW
+        document.body.classList.add('sidebar-resizing')
         const move = (ev: globalThis.PointerEvent) => {
             lastW = Math.min(560, Math.max(220, startW + ev.clientX - startX))
             setSiderWidth(lastW)
@@ -34,6 +35,7 @@ export default function App() {
         const up = () => {
             window.removeEventListener('pointermove', move)
             window.removeEventListener('pointerup', up)
+            document.body.classList.remove('sidebar-resizing')
             localStorage.setItem('siderWidth', String(lastW))
         }
         window.addEventListener('pointermove', move)
@@ -54,7 +56,9 @@ export default function App() {
         load()
     }, [load])
 
-    async function handleDelete(id: string) {
+    // 传给 ObjectTree 的回调必须引用稳定（useCallback），否则 memo 失效，
+    // 拖拽侧栏时每帧都会连带整棵树重渲染
+    const handleDelete = useCallback(async (id: string) => {
         try {
             await api.deleteDataSource(id)
             message.success('已删除')
@@ -62,7 +66,17 @@ export default function App() {
         } catch (e) {
             message.error(`删除失败：${e}`)
         }
-    }
+    }, [message, load])
+
+    const handleCreate = useCallback(() => {
+        setEditing(null)
+        setModalOpen(true)
+    }, [])
+
+    const handleEdit = useCallback((ds: DataSource) => {
+        setEditing(ds)
+        setModalOpen(true)
+    }, [])
 
     return (
         <Layout style={{height: '100vh'}}>
@@ -79,14 +93,8 @@ export default function App() {
                         )}
                         <ObjectTree
                             items={dataSources}
-                            onCreate={() => {
-                                setEditing(null)
-                                setModalOpen(true)
-                            }}
-                            onEdit={(ds) => {
-                                setEditing(ds)
-                                setModalOpen(true)
-                            }}
+                            onCreate={handleCreate}
+                            onEdit={handleEdit}
                             onDelete={handleDelete}
                         />
                     </div>

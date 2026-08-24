@@ -1,4 +1,4 @@
-import {useMemo, useState} from 'react'
+import {memo, useMemo, useState} from 'react'
 import type {Key, MouseEvent} from 'react'
 import {App as AntApp, Button, Dropdown, Empty, Input, Tag, Tooltip, Tree} from 'antd'
 import type {DataNode, EventDataNode} from 'antd/es/tree'
@@ -123,7 +123,8 @@ function attachChildren(n: ObjNode, childrenMap: Record<string, ObjNode[]>): Obj
     return out
 }
 
-export default function ObjectTree({items, onCreate, onEdit, onDelete}: Props) {
+// memo：拖拽侧栏宽度变化会重渲染 App，树本身与宽度无关，跳过整棵树的重渲染
+export default memo(function ObjectTree({items, onCreate, onEdit, onDelete}: Props) {
     const {message, modal} = AntApp.useApp()
     const [childrenMap, setChildrenMap] = useState<Record<string, ObjNode[]>>({})
     const [loadingMap, setLoadingMap] = useState<Record<string, boolean>>({})
@@ -269,4 +270,4 @@ export default function ObjectTree({items, onCreate, onEdit, onDelete}: Props) {
             </Dropdown>
         </div>
     )
-}
+})

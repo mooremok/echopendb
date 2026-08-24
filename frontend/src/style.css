@@ -30,3 +30,10 @@ body {
 .sider-resizer:active {
   background: rgba(22, 119, 255, 0.45);
 }
+
+/* 拖拽调宽进行中：全局统一列宽光标并禁止选中文字 */
+body.sidebar-resizing,
+body.sidebar-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
