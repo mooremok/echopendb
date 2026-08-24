@@ -2,6 +2,9 @@ html, body, #root {
   height: 100%;
   margin: 0;
   padding: 0;
+  /* 桌面应用窗口：布局恒为视口大小，内部区域各自滚动。
+     文档级滚动条一旦出现（如 Tooltip 气泡越过窗口边缘）会引发宽度抖动循环 */
+  overflow: hidden;
 }
 
 body {
