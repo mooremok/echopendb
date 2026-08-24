@@ -25,20 +25,39 @@ export default function App() {
     const [editing, setEditing] = useState<DataSource | null>(null)
     const [siderWidth, setSiderWidth] = useState<number>(loadSiderWidth)
 
+    // 拖动过程直接写 Sider 的 DOM 样式、完全绕开 React（工作台里的 CodeMirror/结果表格
+    // 扛不住每帧一次重渲染），松手才提交一次状态与 DOM 对齐。
+    // Sider 的宽度由 flex/width/minWidth/maxWidth 四个内联样式共同决定，必须一起写。
+    const siderRef = useRef<HTMLDivElement>(null)
+
     function startResize(e: ReactPointerEvent<HTMLDivElement>) {
         e.preventDefault()
+        const el = siderRef.current
+        if (!el) return
         const startX = e.clientX
         const startW = siderWidth
         let lastW = startW
+        let raf = 0
         document.body.classList.add('sidebar-resizing')
+        const apply = () => {
+            raf = 0
+            el.style.flex = `0 0 ${lastW}px`
+            el.style.width = `${lastW}px`
+            el.style.minWidth = `${lastW}px`
+            el.style.maxWidth = `${lastW}px`
+        }
         const move = (ev: globalThis.PointerEvent) => {
             lastW = Math.min(560, Math.max(220, startW + ev.clientX - startX))
-            setSiderWidth(lastW)
+            // rAF 合并高频 pointermove，一帧最多写一次样式
+            if (raf === 0) raf = requestAnimationFrame(apply)
         }
         const up = () => {
             window.removeEventListener('pointermove', move)
             window.removeEventListener('pointerup', up)
             document.body.classList.remove('sidebar-resizing')
+            if (raf !== 0) cancelAnimationFrame(raf)
+            apply()
+            setSiderWidth(lastW)
             localStorage.setItem('siderWidth', String(lastW))
         }
         window.addEventListener('pointermove', move)
@@ -89,7 +108,7 @@ export default function App() {
 
     return (
         <Layout style={{height: '100vh'}}>
-            <Sider width={siderWidth} theme="light"
+            <Sider ref={siderRef} width={siderWidth} theme="light"
                    style={{position: 'relative', borderRight: '1px solid #f0f0f0'}}>
                 <div style={{height: '100%', overflow: 'auto'}}>
                     <div style={{padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 8}}>
