@@ -250,13 +250,16 @@ export default function App() {
     return (
         <Layout style={{height: '100vh'}}>
             <Sider width={siderWidth} theme="light"
-                   style={{position: 'relative', borderRight: '1px solid #f0f0f0'}}>
-                <div style={{height: '100%', overflow: 'auto'}}>
-                    <div style={{padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 8}}>
-                        <DatabaseOutlined style={{color: '#1677ff'}}/>
+                   style={{position: 'relative', borderRight: '1px solid var(--hairline)'}}>
+                <div style={{height: '100%', display: 'flex', flexDirection: 'column'}}>
+                    <div style={{
+                        height: 40, flex: 'none', display: 'flex', alignItems: 'center', gap: 8,
+                        padding: '0 12px', borderBottom: '1px solid var(--hairline)',
+                    }}>
+                        <DatabaseOutlined style={{color: 'var(--primary)'}}/>
                         <Typography.Text strong>EchoOpenDB</Typography.Text>
                     </div>
-                    <div style={{padding: '0 12px 12px'}}>
+                    <div style={{flex: 1, minHeight: 0, overflow: 'auto', padding: '10px 12px 12px'}}>
                         {loadError !== null && (
                             <Alert type="error" showIcon message={loadError} style={{marginBottom: 8}}/>
                         )}
@@ -279,9 +282,9 @@ export default function App() {
                 <div className="sider-resizer" onPointerDown={startResize}/>
                 <div ref={guideRef} className="sider-resize-guide"/>
             </Sider>
-            <Content style={{overflow: 'hidden', background: '#fff', padding: 8, minHeight: 0}}>
+            <Content style={{overflow: 'hidden', background: 'var(--chrome-bg)', padding: 0, minHeight: 0}}>
                 <Tabs
-                    className="fill-tabs"
+                    className="main-tabs fill-tabs"
                     type="card"
                     activeKey={activeTab}
                     onChange={setActiveTab}
@@ -318,7 +321,7 @@ export default function App() {
                     ]}
                 />
             </Content>
-            <Sider width={320} theme="light" style={{borderLeft: '1px solid #f0f0f0', overflow: 'hidden'}}>
+            <Sider width={320} theme="light" style={{borderLeft: '1px solid var(--hairline)', overflow: 'hidden'}}>
                 <AiPanel target={aiTarget}/>
             </Sider>
             <DataSourceModal

@@ -178,7 +178,7 @@ export default function AiPanel({target}: {target: AiTarget | null}) {
     return (
         <div style={{height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden'}}>
             <div style={{padding: '12px 12px 8px', display: 'flex', alignItems: 'center', gap: 8}}>
-                <RobotOutlined style={{color: '#1677ff'}}/>
+                <RobotOutlined style={{color: 'var(--primary)'}}/>
                 <Typography.Text strong style={{flex: 1}}>AI 助手</Typography.Text>
                 <Tooltip title="清空对话">
                     <Button size="small" type="text" icon={<ClearOutlined/>} onClick={clearChat}
@@ -225,7 +225,7 @@ export default function AiPanel({target}: {target: AiTarget | null}) {
                     msgs.map(m => <MsgView key={m.id} m={m} streaming={streaming && m.id === assistantIdRef.current}/>)
                 )}
             </div>
-            <div style={{padding: 8, borderTop: '1px solid #f0f0f0'}}>
+            <div style={{padding: 8, borderTop: '1px solid var(--hairline)', background: 'var(--chrome-bg)'}}>
                 <Input.TextArea
                     value={input}
                     onChange={e => setInput(e.target.value)}

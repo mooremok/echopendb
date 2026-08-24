@@ -245,10 +245,7 @@ export default function TableDesigner({open, mysql, alter, dsId, dbName, table, 
             </Typography.Text>
             {previewError
                 ? <Alert type="warning" showIcon message={previewError}/>
-                : <pre style={{
-                    margin: 0, padding: 8, maxHeight: 140, overflow: 'auto',
-                    background: '#fafafa', fontSize: 12,
-                }}>{preview}</pre>}
+                : <pre className="sql-preview" style={{maxHeight: 140}}>{preview}</pre>}
         </Modal>
     )
 }

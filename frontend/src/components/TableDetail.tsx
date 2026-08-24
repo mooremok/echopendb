@@ -130,7 +130,7 @@ export default function TableDetail({dsId, dbName, tableName, mysql, isView, vie
                                 >
                                     复制
                                 </Button>
-                                <pre style={{margin: 0, padding: 8, background: '#fafafa', fontSize: 12, whiteSpace: 'pre-wrap'}}>
+                                <pre className="sql-preview" style={{maxHeight: 'none', whiteSpace: 'pre-wrap'}}>
                                     {info.ddl}
                                 </pre>
                             </div>

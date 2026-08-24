@@ -64,7 +64,7 @@ function dsNode(ds: DataSource, loading: boolean): ObjNode {
                     {ds.type === 'mysql' ? 'MySQL' : 'SQLite'}
                 </Tag>
                 <span style={{overflow: 'hidden', textOverflow: 'ellipsis'}}>{ds.name}</span>
-                {loading && <LoadingOutlined style={{color: '#1677ff'}}/>}
+                {loading && <LoadingOutlined style={{color: 'var(--primary)'}}/>}
             </span>
         ),
     }

@@ -56,7 +56,7 @@ export default function SqlEditor({value, onChange, mysql, running, onRun}: Prop
                         }
                     }),
                     EditorView.theme({
-                        '&': {height: '100%', fontSize: 13},
+                        '&': {height: '100%', fontSize: 13, fontFamily: "ui-monospace, 'Cascadia Code', Consolas, Menlo, monospace"},
                         '.cm-scroller': {overflow: 'auto'},
                     }),
                 ],
@@ -88,8 +88,14 @@ export default function SqlEditor({value, onChange, mysql, running, onRun}: Prop
     }, [mysql])
 
     return (
-        <div style={{height: '100%', display: 'flex', flexDirection: 'column'}}>
-            <div style={{padding: '4px 8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center'}}>
+        <div style={{
+            height: '100%', display: 'flex', flexDirection: 'column',
+            border: '1px solid var(--border)', borderRadius: 6, overflow: 'hidden', background: '#fff',
+        }}>
+            <div style={{
+                padding: '3px 8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                borderBottom: '1px solid var(--hairline)', background: '#fbfcfd',
+            }}>
                 <Typography.Text type="secondary" style={{fontSize: 12}}>
                     Ctrl+Enter 执行选中语句，未选中则执行全部
                 </Typography.Text>
@@ -102,7 +108,7 @@ export default function SqlEditor({value, onChange, mysql, running, onRun}: Prop
                     执行
                 </Button>
             </div>
-            <div ref={hostRef} style={{flex: 1, minHeight: 0, border: '1px solid #f0f0f0'}}/>
+            <div ref={hostRef} style={{flex: 1, minHeight: 0}}/>
         </div>
     )
 }

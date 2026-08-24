@@ -138,7 +138,7 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
         modal.confirm({
             title: '确认修改这一格？',
             width: 640,
-            content: <pre style={{maxHeight: 200, overflow: 'auto', background: '#fafafa', padding: 8}}>{stmts.join('\n')}</pre>,
+            content: <pre className="sql-preview">{stmts.join('\n')}</pre>,
             okText: '执行',
             cancelText: '取消',
             onOk: async () => {
@@ -188,7 +188,7 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
         modal.confirm({
             title: '确认插入这一行？',
             width: 640,
-            content: <pre style={{maxHeight: 200, overflow: 'auto', background: '#fafafa', padding: 8}}>{stmts.join('\n')}</pre>,
+            content: <pre className="sql-preview">{stmts.join('\n')}</pre>,
             okText: '执行',
             cancelText: '取消',
             onOk: async () => {
@@ -236,7 +236,7 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
         modal.confirm({
             title: `确认删除选中的 ${serverRi.length} 行？`,
             width: 640,
-            content: <pre style={{maxHeight: 200, overflow: 'auto', background: '#fafafa', padding: 8}}>{stmts.join('\n')}</pre>,
+            content: <pre className="sql-preview">{stmts.join('\n')}</pre>,
             okText: '执行',
             cancelText: '取消',
             onOk: async () => {
@@ -288,7 +288,7 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
                                     e.stopPropagation()
                                     setEditVal(editVal === null ? '' : null)
                                 }}
-                                style={{fontSize: 10, color: editVal === null ? '#1677ff' : '#bfbfbf'}}
+                                style={{fontSize: 10, color: editVal === null ? 'var(--primary)' : '#bfbfbf'}}
                                 title="设为 / 取消 NULL"
                             >∅</a>
                         )}
@@ -317,7 +317,7 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
                                 e.stopPropagation()
                                 setNewCell(r.rid, ci, v === null ? '' : null)
                             }}
-                            style={{fontSize: 10, color: v === null ? '#1677ff' : '#bfbfbf'}}
+                            style={{fontSize: 10, color: v === null ? 'var(--primary)' : '#bfbfbf'}}
                             title="设为 / 取消 NULL"
                         >∅</a>
                     )}

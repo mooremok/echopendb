@@ -165,7 +165,7 @@ function DbUserForm({ds, onCancel, onCreated}: Props) {
             content: (
                 <div>
                     <Typography.Paragraph>将执行以下语句：</Typography.Paragraph>
-                    <pre style={{maxHeight: 200, overflow: 'auto', background: '#fafafa', padding: 8}}>{sql}</pre>
+                    <pre className="sql-preview">{sql}</pre>
                 </div>
             ),
             okText: '执行',
@@ -353,7 +353,7 @@ function DbUserForm({ds, onCancel, onCreated}: Props) {
                     {previewError}
                 </Typography.Text>
             ) : (
-                <pre style={{background: '#fafafa', padding: 8, maxHeight: 180, overflow: 'auto'}}>{preview}</pre>
+                <pre className="sql-preview">{preview}</pre>
             )}
         </Modal>
     )

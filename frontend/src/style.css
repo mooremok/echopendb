@@ -7,9 +7,46 @@ html, body, #root {
   overflow: hidden;
 }
 
-body {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+/* 与 main.tsx 的 AntD 主题同源的基础值；改一处记得同步另一处 */
+:root {
+  --chrome-bg: #f6f7f9; /* 外壳/工具条底色（侧栏、页签条、AI 面板） */
+  --hairline: #e8eaee;  /* 分隔线 */
+  --border: #d4d7dd;    /* 控件描边 */
+  --text-1: #24292e;
+  --text-2: #5a6068;
+  --primary: #3574f0;
+  --mono: ui-monospace, 'Cascadia Code', Consolas, Menlo, monospace;
 }
+
+body {
+  font-family: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  color: var(--text-1);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* 桌面惯例：界面文字不允许网页式拖蓝选中；输入框、代码、数据表格、
+   弹窗、AI 回答这些需要复制的区域单独放开 */
+html { user-select: none; }
+input, textarea, pre, code, [contenteditable],
+.cm-editor, .ai-md, .ant-table, .ant-alert, .ant-modal {
+  user-select: text;
+}
+
+/* ===== 滚动条：细、圆角、半透明。配合 main.go 注入的 OverlayScrollbar 启动参数
+   为覆盖式（平时隐形、滚动时浮现、不占布局宽度）；运行时不认参数的机器上
+   退化为这副细窄样式，同样不破坏布局 ===== */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: rgba(31, 35, 41, 0.22);
+  border-radius: 6px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover { background-color: rgba(31, 35, 41, 0.36); }
+::-webkit-scrollbar-thumb:active { background-color: rgba(31, 35, 41, 0.5); }
 
 /* 对象树节点内容单行显示，超长省略号，不折行 */
 .ant-tree .ant-tree-node-content-wrapper {
@@ -31,7 +68,7 @@ body {
 
 .sider-resizer:hover,
 .sider-resizer:active {
-  background: rgba(22, 119, 255, 0.45);
+  background: rgba(53, 116, 240, 0.45);
 }
 
 /* 拖拽调宽进行中：全局统一列宽光标并禁止选中文字 */
@@ -48,7 +85,7 @@ body.sidebar-resizing * {
   bottom: 0;
   left: 0;
   width: 3px;
-  background: #1677ff;
+  background: var(--primary);
   z-index: 1000;
   display: none;
   pointer-events: none;
@@ -61,10 +98,64 @@ body.sidebar-resizing * {
 .fill-tabs .ant-tabs-content-holder {flex: 1; min-height: 0; overflow: hidden;}
 .fill-tabs .ant-tabs-content, .fill-tabs .ant-tabs-tabpane {height: 100%;}
 
+/* ===== 主工作区页签（仿桌面 IDE）：灰色外壳上的胶囊页签 + 白色圆角内容卡 ===== */
+/* v6 页签导航有两种 DOM 包裹（> .ant-tabs-nav / > div > .ant-tabs-nav），两种都要命中 */
+.main-tabs.ant-tabs-card > .ant-tabs-nav,
+.main-tabs.ant-tabs-card > div > .ant-tabs-nav {
+  margin: 0;
+  padding: 8px 12px 6px;
+}
+.main-tabs.ant-tabs-card > .ant-tabs-nav::before,
+.main-tabs.ant-tabs-card > div > .ant-tabs-nav::before { display: none; }
+.main-tabs.ant-tabs-card > .ant-tabs-nav .ant-tabs-tab,
+.main-tabs.ant-tabs-card > div > .ant-tabs-nav .ant-tabs-tab {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 4px 12px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+.main-tabs.ant-tabs-card > .ant-tabs-nav .ant-tabs-tab:hover,
+.main-tabs.ant-tabs-card > div > .ant-tabs-nav .ant-tabs-tab:hover {
+  background: rgba(31, 35, 41, 0.05);
+  color: var(--text-1);
+}
+.main-tabs.ant-tabs-card > .ant-tabs-nav .ant-tabs-tab-active,
+.main-tabs.ant-tabs-card > div > .ant-tabs-nav .ant-tabs-tab-active {
+  background: #fff;
+  border-color: var(--hairline);
+  color: var(--text-1);
+  box-shadow: 0 1px 2px rgba(31, 35, 41, 0.06);
+}
+/* antd 默认给活动页签文字上主色；桌面工具页签用中性深色 */
+.main-tabs.ant-tabs-card > .ant-tabs-nav .ant-tabs-tab-active .ant-tabs-tab-btn { color: inherit; }
+.main-tabs > .ant-tabs-content-holder {
+  margin: 0 12px 12px;
+  background: #fff;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+}
+.main-tabs > .ant-tabs-content-holder > .ant-tabs-content > .ant-tabs-tabpane { padding: 12px; }
+
+/* 确认弹窗里的 SQL 预览块 */
+.sql-preview {
+  max-height: 220px;
+  overflow: auto;
+  margin: 0;
+  background: #f7f8fa;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
 /* ---- AI 面板 ---- */
 .ai-bubble-user {
-    background: #e6f4ff;
-    border-radius: 8px;
+    background: #e9effd;
+    border-radius: 10px;
     padding: 6px 10px;
     max-width: 100%;
     white-space: pre-wrap;
@@ -76,41 +167,42 @@ body.sidebar-resizing * {
 .ai-md p { margin: 6px 0; }
 .ai-md h1, .ai-md h2, .ai-md h3, .ai-md h4 { margin: 10px 0 6px; font-size: 14px; }
 .ai-md ul, .ai-md ol { margin: 6px 0; padding-left: 20px; }
-.ai-md blockquote { margin: 6px 0; padding: 2px 10px; border-left: 3px solid #d9d9d9; color: #595959; }
+.ai-md blockquote { margin: 6px 0; padding: 2px 10px; border-left: 3px solid var(--border); color: var(--text-2); }
 .ai-md table { border-collapse: collapse; margin: 8px 0; max-width: 100%; display: block; overflow-x: auto; }
-.ai-md th, .ai-md td { border: 1px solid #e5e5e5; padding: 4px 8px; font-size: 12px; }
-.ai-md th { background: #fafafa; }
+.ai-md th, .ai-md td { border: 1px solid var(--hairline); padding: 4px 8px; font-size: 12px; }
+.ai-md th { background: #fafbfc; }
 .ai-md :not(pre) > code {
-    background: #f5f5f5;
+    background: #f0f2f5;
     border-radius: 4px;
     padding: 1px 5px;
     font-size: 12px;
-    font-family: Consolas, Menlo, monospace;
+    font-family: var(--mono);
 }
 .ai-pre { position: relative; margin: 8px 0; }
 .ai-pre pre {
-    background: #f6f8fa;
-    border: 1px solid #e5e5e5;
+    background: #f7f8fa;
+    border: 1px solid var(--hairline);
     border-radius: 6px;
     padding: 10px 12px;
     overflow-x: auto;
     font-size: 12px;
-    font-family: Consolas, Menlo, monospace;
+    font-family: var(--mono);
     margin: 0;
 }
 .ai-copy {
     position: absolute;
     top: 6px;
     right: 6px;
-    border: 1px solid #d9d9d9;
+    border: 1px solid var(--border);
     background: #fff;
     border-radius: 4px;
     font-size: 12px;
     padding: 1px 8px;
     cursor: pointer;
     opacity: 0;
+    transition: opacity 0.12s;
 }
 .ai-pre:hover .ai-copy { opacity: 1; }
-.ai-reasoning { border: 1px dashed #d9d9d9; border-radius: 6px; padding: 4px 10px; margin: 6px 0; }
-.ai-reasoning summary { cursor: pointer; color: #8c8c8c; font-size: 12px; user-select: none; }
-.ai-reasoning-body { color: #8c8c8c; font-size: 12px; white-space: pre-wrap; margin: 6px 0 2px; }
+.ai-reasoning { border: 1px dashed var(--border); border-radius: 6px; padding: 4px 10px; margin: 6px 0; }
+.ai-reasoning summary { cursor: pointer; color: var(--text-2); font-size: 12px; user-select: none; }
+.ai-reasoning-body { color: var(--text-2); font-size: 12px; white-space: pre-wrap; margin: 6px 0 2px; }
