@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useRef, useState} from 'react'
-import {Alert, App as AntApp, Button, Divider, Input, Popconfirm, Space, Table, Tooltip, Typography} from 'antd'
-import {PlusOutlined, ReloadOutlined} from '@ant-design/icons'
+import {Alert, App as AntApp, Button, Divider, Input, Space, Table, Tooltip, Typography, type TableProps} from 'antd'
+import {CheckOutlined, CloseOutlined, PlusOutlined, ReloadOutlined} from '@ant-design/icons'
 import {api, ddl, errMsg} from '../api'
 import {quoteIdent} from '../sqlTemplates'
 
@@ -9,7 +9,7 @@ interface Props {
     dbName: string
     tableName: string
     mysql: boolean
-    pkCols: string[] // 主键列名；空 = 无主键（或视图），无法定位行，不允许编辑
+    pkCols: string[] // 主键列名；空 = 无主键（或视图）。改值/删行需要主键定位，新增行不需要
 }
 
 interface OrderState {
@@ -17,27 +17,23 @@ interface OrderState {
     dir: 'ASC' | 'DESC'
 }
 
-// 编辑态的一行。vals 是编辑中的字符串值（null = NULL），orig 是进入编辑时的快照。
-// 改主键列时 WHERE 用 orig 旧值、SET 用新值，符合数据库工具的普遍行为。
-interface EditRow {
+// 待插入的新行：本地草稿，点行尾 ✓ 才入库
+interface NewRow {
     rid: number
-    isNew: boolean
-    deleted: boolean
     vals: (string | null)[]
-    orig: (string | null)[]
 }
 
 interface GridRec {
-    key: number
-    cells?: unknown[]
-    row?: EditRow
+    key: string
+    ri?: number // 服务端行下标（当前页 rows 第几行）
+    row?: NewRow
 }
 
-// 表数据页：浏览态服务端分页/排序 + WHERE 过滤；编辑态直接改单元格/新增行/标记删除，
-// 保存时由 Go 生成 DELETE/UPDATE/INSERT（按主键定位）并逐条执行，失败即停。
-// 查询复用 SQL 工作台的 ExecuteSQL 拼 LIMIT/OFFSET，过滤条件是原样拼进 WHERE 的 SQL 片段（桌面工具惯例）。
+// 表数据页：双击单元格改值（失焦/回车提交，弹确认框后执行），新增一行按钮在列表末尾追加草稿行，
+// 勾选行删除（确认后立即执行）。SQL 由 Go 按主键生成；查询复用 ExecuteSQL 拼 LIMIT/OFFSET，
+// 过滤条件是原样拼进 WHERE 的 SQL 片段（桌面工具惯例）。
 export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props) {
-    const {message} = AntApp.useApp()
+    const {message, modal} = AntApp.useApp()
     const [page, setPage] = useState(1)
     const [pageSize, setPageSize] = useState(50)
     const [order, setOrder] = useState<OrderState | null>(null)
@@ -48,10 +44,13 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
     const [total, setTotal] = useState(0)
     const [error, setError] = useState<string | null>(null)
     const [loading, setLoading] = useState(false)
-    // null = 浏览态；非 null = 编辑态（rows 快照在 vals/orig 里，可继续编辑）
-    const [editRows, setEditRows] = useState<EditRow[] | null>(null)
+    const [newRows, setNewRows] = useState<NewRow[]>([])
     const [selected, setSelected] = useState<React.Key[]>([])
-    const [saving, setSaving] = useState(false)
+    // 正在编辑的单元格：rows 的行下标 + 列下标；editVal 为 null 表示本次要写成 NULL
+    const [editing, setEditing] = useState<{ri: number, ci: number} | null>(null)
+    const [editVal, setEditVal] = useState<string | null>(null)
+    // commit 的幂等保护：回车后会紧跟一次 blur，ref 同步清掉避免提交两次
+    const commitGuard = useRef(false)
     const ridSeq = useRef(0)
 
     const fetchPage = useCallback(async () => {
@@ -85,57 +84,6 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
         void fetchPage()
     }, [fetchPage])
 
-    function enterEdit() {
-        const snap = (c: unknown) => c == null ? null : String(c)
-        setEditRows(rows.map(cells => ({
-            rid: ridSeq.current++, isNew: false, deleted: false,
-            vals: cells.map(snap), orig: cells.map(snap),
-        })))
-        setSelected([])
-        setError(null)
-    }
-
-    function exitEdit() {
-        setEditRows(null)
-        setSelected([])
-    }
-
-    function setCell(rid: number, ci: number, v: string | null) {
-        setEditRows(rs => rs?.map(r => r.rid === rid
-            ? {...r, vals: r.vals.map((x, i) => i === ci ? v : x)}
-            : r) ?? null)
-    }
-
-    // 值或 NULL 状态发生变化的列下标
-    function diffCols(r: EditRow): number[] {
-        const out: number[] = []
-        r.vals.forEach((v, i) => {
-            if ((v === null) !== (r.orig[i] === null) || v !== r.orig[i]) out.push(i)
-        })
-        return out
-    }
-
-    const pending = editRows?.reduce((n, r) =>
-        n + (r.deleted || r.isNew || diffCols(r).length > 0 ? 1 : 0), 0) ?? 0
-
-    const selRows = editRows?.filter(r => selected.includes(r.rid)) ?? []
-    const allSelDeleted = selRows.length > 0 && selRows.every(r => r.deleted)
-
-    function addRow() {
-        setEditRows(rs => [...(rs ?? []), {
-            rid: ridSeq.current++, isNew: true, deleted: false,
-            vals: Array(columns.length).fill(''), orig: Array(columns.length).fill(''),
-        }])
-    }
-
-    // 标记删除/恢复；新增行被标记删除等于丢弃，直接移出列表
-    function toggleDeleteSelected() {
-        const sel = new Set(selected.map(Number))
-        setEditRows(rs => rs?.filter(r => !(sel.has(r.rid) && r.isNew))
-            .map(r => sel.has(r.rid) ? {...r, deleted: !allSelDeleted} : r) ?? null)
-        setSelected([])
-    }
-
     // NULL 用「字段缺省」表示（wails 生成类的 val 是可选 string，null 赋不进去）
     function mkCell(col: string, v: string | null): ddl.Cell {
         const c = new ddl.Cell({col})
@@ -143,102 +91,211 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
         return c
     }
 
-    async function save() {
-        if (!editRows) return
-        setSaving(true)
-        setError(null)
-        try {
-            const pkIdx = pkCols.map(p => columns.indexOf(p))
-            if (pkIdx.some(i => i < 0)) {
-                setError('查询结果里缺少主键列，无法定位行')
-                return
-            }
-            // refs 与 Go 端生成顺序一一对应：删除 → 更新 → 新增
-            const updates: ddl.UpdateChange[] = []
-            const inserts: ddl.InsertChange[] = []
-            const deletes: ddl.KeyChange[] = []
-            const refs: {kind: 'del' | 'upd' | 'ins', rid: number}[] = []
-            const keysOf = (r: EditRow) => pkIdx.map(i => mkCell(columns[i], r.orig[i]))
-            for (const r of editRows) {
-                if (r.deleted) {
-                    if (!r.isNew) {
-                        deletes.push(new ddl.KeyChange({keys: keysOf(r)}))
-                        refs.push({kind: 'del', rid: r.rid})
-                    }
-                    continue
-                }
-                if (r.isNew) {
-                    // 新增行只写填了的列，留空的交给库端默认值（自增主键留空即自增）
-                    const cells: ddl.Cell[] = []
-                    r.vals.forEach((v, i) => {
-                        if (v !== null && v !== '') cells.push(mkCell(columns[i], v))
-                    })
-                    if (cells.length > 0) {
-                        inserts.push(new ddl.InsertChange({cells}))
-                        refs.push({kind: 'ins', rid: r.rid})
-                    }
-                } else {
-                    const sets = diffCols(r).map(i => mkCell(columns[i], r.vals[i]))
-                    if (sets.length > 0) {
-                        updates.push(new ddl.UpdateChange({keys: keysOf(r), sets}))
-                        refs.push({kind: 'upd', rid: r.rid})
-                    }
-                }
-            }
-            if (refs.length === 0) {
-                message.info('没有需要保存的改动')
-                return
-            }
-            let stmts: string[]
-            try {
-                stmts = await api.buildDataChanges(dsId, tableName,
-                    new ddl.DataChanges({updates, inserts, deletes}))
-            } catch (e) {
-                setError(errMsg(e))
-                return
-            }
-            if (stmts.length !== refs.length) {
-                setError('生成的语句数与改动数不一致，已中止保存')
-                return
-            }
-            // 逐条执行失败即停：已应用的落账，失败的及后面的保留在编辑状态，避免重试时重复插入
-            let ok = 0
-            for (; ok < stmts.length; ok++) {
-                const rs = await api.executeSQL(dsId, dbName, stmts[ok])
-                const bad = rs.find(r => r.error)
-                if (bad) {
-                    setError(`第 ${ok + 1}/${stmts.length} 条失败：${bad.error}\n语句：${bad.sql}\n前 ${ok} 条已应用，其余改动仍保留在编辑状态`)
-                    break
-                }
-            }
-            const applied = new Map(refs.slice(0, ok).map(x => [x.rid, x.kind] as const))
-            setEditRows(rs => (rs ?? [])
-                .filter(r => applied.get(r.rid) !== 'del')
-                .map(r => applied.has(r.rid) ? {...r, isNew: false, deleted: false, orig: [...r.vals]} : r))
-            if (ok === stmts.length) {
-                message.success(`已保存 ${stmts.length} 处改动`)
-                exitEdit()
-                void fetchPage()
-            }
-        } finally {
-            setSaving(false)
-        }
+    // 主键列在结果集中的下标；对不上（理论上不会）返回 null
+    function pkIndex(): number[] | null {
+        const idx = pkCols.map(p => columns.indexOf(p))
+        return idx.some(i => i < 0) ? null : idx
     }
 
-    const editing = editRows !== null
+    function openCell(ri: number, ci: number) {
+        if (pkCols.length === 0) {
+            message.info('该表没有主键（或是视图），无法定位行，不能改值')
+            return
+        }
+        const v = rows[ri]?.[ci]
+        commitGuard.current = true
+        setEditVal(v == null ? null : String(v))
+        setEditing({ri, ci})
+    }
 
-    function renderCell(rec: GridRec, ci: number) {
-        const r = rec.row
-        if (!r) {
-            const v = rec.cells?.[ci]
-            return v == null
-                ? <span style={{color: '#bfbfbf'}}>NULL</span>
-                : String(v)
+    // 失焦/回车提交：没改动静默关闭；有改动弹确认框执行
+    async function commitCell() {
+        if (!commitGuard.current || !editing) return
+        commitGuard.current = false
+        const {ri, ci} = editing
+        setEditing(null)
+        const orig = rows[ri]?.[ci]
+        const origS = orig == null ? null : String(orig)
+        if (origS === editVal) return
+        const pkIdx = pkIndex()
+        if (!pkIdx) {
+            message.error('查询结果里缺少主键列，无法定位行')
+            return
         }
-        if (r.deleted) {
-            const v = r.vals[ci]
-            return <del style={{color: '#bfbfbf'}}>{v == null || v === '' ? 'NULL' : v}</del>
+        const keys = pkIdx.map(i => mkCell(columns[i], rows[ri][i] == null ? null : String(rows[ri][i])))
+        let stmts: string[]
+        try {
+            stmts = await api.buildDataChanges(dsId, tableName, new ddl.DataChanges({
+                updates: [new ddl.UpdateChange({keys, sets: [mkCell(columns[ci], editVal)]})],
+            }))
+        } catch (e) {
+            setError(errMsg(e))
+            return
         }
+        modal.confirm({
+            title: '确认修改这一格？',
+            width: 640,
+            content: <pre style={{maxHeight: 200, overflow: 'auto', background: '#fafafa', padding: 8}}>{stmts.join('\n')}</pre>,
+            okText: '执行',
+            cancelText: '取消',
+            onOk: async () => {
+                const rs = await api.executeSQL(dsId, dbName, stmts[0])
+                const bad = rs.find(r => r.error)
+                if (bad) {
+                    message.error(`修改失败：${bad.error}`)
+                    return
+                }
+                message.success('已修改')
+                void fetchPage()
+            },
+        })
+    }
+
+    function addRow() {
+        setNewRows(ns => [...ns, {rid: ridSeq.current++, vals: Array(columns.length).fill('')}])
+    }
+
+    function setNewCell(rid: number, ci: number, v: string | null) {
+        setNewRows(ns => ns.map(r => r.rid === rid
+            ? {...r, vals: r.vals.map((x, i) => i === ci ? v : x)}
+            : r))
+    }
+
+    // 行尾 ✓：整行入库。留空的列不写入（交给库端默认值/自增），∅ 显式指定的写 NULL
+    async function insertNew(rid: number) {
+        const r = newRows.find(x => x.rid === rid)
+        if (!r) return
+        const cells: ddl.Cell[] = []
+        r.vals.forEach((v, i) => {
+            if (v === null || v !== '') cells.push(mkCell(columns[i], v))
+        })
+        if (cells.length === 0) {
+            message.info('这一行还没有填任何内容')
+            return
+        }
+        let stmts: string[]
+        try {
+            stmts = await api.buildDataChanges(dsId, tableName, new ddl.DataChanges({
+                inserts: [new ddl.InsertChange({cells})],
+            }))
+        } catch (e) {
+            setError(errMsg(e))
+            return
+        }
+        modal.confirm({
+            title: '确认插入这一行？',
+            width: 640,
+            content: <pre style={{maxHeight: 200, overflow: 'auto', background: '#fafafa', padding: 8}}>{stmts.join('\n')}</pre>,
+            okText: '执行',
+            cancelText: '取消',
+            onOk: async () => {
+                const rs = await api.executeSQL(dsId, dbName, stmts[0])
+                const bad = rs.find(x => x.error)
+                if (bad) {
+                    message.error(`插入失败：${bad.error}`)
+                    return
+                }
+                setNewRows(ns => ns.filter(x => x.rid !== rid))
+                message.success('已插入')
+                void fetchPage()
+            },
+        })
+    }
+
+    // 勾选删除：新增草稿行只是本地移除；服务端行生成 DELETE，确认后立即执行
+    async function deleteSelected() {
+        const selSet = new Set(selected.map(String))
+        const serverRi = rows.map((_, i) => i).filter(i => selSet.has(`r${i}`))
+        const newSel = newRows.filter(r => selSet.has(`n${r.rid}`))
+        if (serverRi.length === 0) {
+            if (newSel.length > 0) {
+                setNewRows(ns => ns.filter(r => !selSet.has(`n${r.rid}`)))
+                setSelected([])
+                message.info('已移除未插入的新增行')
+            }
+            return
+        }
+        const pkIdx = pkIndex()
+        if (!pkIdx) {
+            message.error('查询结果里缺少主键列，无法定位行')
+            return
+        }
+        const deletes = serverRi.map(ri => new ddl.KeyChange({
+            keys: pkIdx.map(i => mkCell(columns[i], rows[ri][i] == null ? null : String(rows[ri][i]))),
+        }))
+        let stmts: string[]
+        try {
+            stmts = await api.buildDataChanges(dsId, tableName, new ddl.DataChanges({deletes}))
+        } catch (e) {
+            setError(errMsg(e))
+            return
+        }
+        modal.confirm({
+            title: `确认删除选中的 ${serverRi.length} 行？`,
+            width: 640,
+            content: <pre style={{maxHeight: 200, overflow: 'auto', background: '#fafafa', padding: 8}}>{stmts.join('\n')}</pre>,
+            okText: '执行',
+            cancelText: '取消',
+            onOk: async () => {
+                if (newSel.length > 0) {
+                    setNewRows(ns => ns.filter(r => !selSet.has(`n${r.rid}`)))
+                }
+                setSelected([])
+                const rs = await api.executeSQL(dsId, dbName, stmts.join('\n'))
+                const bad = rs.find(x => x.error)
+                if (bad) {
+                    message.error(`删除中断：${bad.error}\n已执行的生效，列表将刷新为真实状态`)
+                } else {
+                    message.success('已删除')
+                }
+                void fetchPage()
+            },
+        })
+    }
+
+    function serverCell(ri: number, ci: number) {
+        const v = rows[ri]?.[ci]
+        if (editing && editing.ri === ri && editing.ci === ci) {
+            return (
+                <Input
+                    size="small"
+                    variant="borderless"
+                    style={{padding: 0}}
+                    autoFocus
+                    value={editVal ?? ''}
+                    disabled={editVal === null}
+                    placeholder={editVal === null ? 'NULL' : ''}
+                    onFocus={e => e.target.select()}
+                    onChange={e => setEditVal(e.target.value)}
+                    onPressEnter={() => void commitCell()}
+                    onBlur={() => void commitCell()}
+                    onKeyDown={e => {
+                        if (e.key === 'Escape') {
+                            commitGuard.current = false
+                            setEditing(null)
+                        }
+                    }}
+                    suffix={(
+                        <a
+                            onClick={e => {
+                                e.stopPropagation()
+                                setEditVal(editVal === null ? '' : null)
+                            }}
+                            style={{fontSize: 10, color: editVal === null ? '#1677ff' : '#bfbfbf'}}
+                            title="设为 / 取消 NULL"
+                        >∅</a>
+                    )}
+                />
+            )
+        }
+        return (
+            <span style={{display: 'block'}} onDoubleClick={() => openCell(ri, ci)}>
+                {v == null ? <span style={{color: '#bfbfbf'}}>NULL</span> : String(v)}
+            </span>
+        )
+    }
+
+    function newCell(r: NewRow, ci: number) {
         const v = r.vals[ci]
         return (
             <Input
@@ -248,10 +305,13 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
                 value={v ?? ''}
                 disabled={v === null}
                 placeholder={v === null ? 'NULL' : ''}
-                onChange={e => setCell(r.rid, ci, e.target.value)}
+                onChange={e => setNewCell(r.rid, ci, e.target.value)}
                 suffix={(
                     <a
-                        onClick={() => setCell(r.rid, ci, v === null ? '' : null)}
+                        onClick={e => {
+                            e.stopPropagation()
+                            setNewCell(r.rid, ci, v === null ? '' : null)
+                        }}
                         style={{fontSize: 10, color: v === null ? '#1677ff' : '#bfbfbf'}}
                         title="设为 / 取消 NULL"
                     >∅</a>
@@ -260,24 +320,44 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
         )
     }
 
-    const gridColumns = columns.map((c, ci) => ({
-        title: c,
-        key: c,
-        ellipsis: true,
-        sorter: !editing,
-        sortOrder: order?.col === c ? (order.dir === 'ASC' ? 'ascend' as const : 'descend' as const) : undefined,
-        render: (_v: unknown, rec: GridRec) => renderCell(rec, ci),
-    }))
-    const dataSource: GridRec[] = editing
-        ? editRows!.map(r => ({key: r.rid, row: r}))
-        : rows.map((cells, i) => ({key: i, cells}))
+    const gridColumns: TableProps<GridRec>['columns'] = [
+        ...columns.map((c, ci) => ({
+            title: c,
+            key: c,
+            ellipsis: true,
+            sorter: true,
+            sortOrder: order?.col === c ? (order.dir === 'ASC' ? 'ascend' as const : 'descend' as const) : undefined,
+            render: (_v: unknown, rec: GridRec) => rec.row ? newCell(rec.row, ci) : serverCell(rec.ri!, ci),
+        })),
+        ...(newRows.length > 0 ? [{
+            key: '__newrow_ops',
+            title: '',
+            width: 84,
+            fixed: 'right' as const,
+            render: (_v: unknown, rec: GridRec) => rec.row ? (
+                <Space size={0}>
+                    <Button type="link" size="small" icon={<CheckOutlined/>}
+                            style={{color: '#52c41a'}}
+                            title="确认插入这一行"
+                            onClick={() => void insertNew(rec.row!.rid)}/>
+                    <Button type="link" size="small" icon={<CloseOutlined/>} danger
+                            title="丢弃这一行"
+                            onClick={() => setNewRows(ns => ns.filter(x => x.rid !== rec.row!.rid))}/>
+                </Space>
+            ) : null,
+        }] : []),
+    ]
+    const dataSource: GridRec[] = [
+        ...rows.map((_, i) => ({key: `r${i}`, ri: i})),
+        ...newRows.map(r => ({key: `n${r.rid}`, row: r})),
+    ]
+    const selCount = selected.length
 
     return (
         <div style={{height: '100%', display: 'flex', flexDirection: 'column', gap: 8}}>
             <Space wrap>
                 <Input.Search
                     allowClear
-                    disabled={editing}
                     style={{width: 340}}
                     placeholder="过滤条件（SQL WHERE 片段，如 id > 100）"
                     value={whereInput}
@@ -287,31 +367,18 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
                         setPage(1)
                     }}
                 />
-                <Button icon={<ReloadOutlined/>} disabled={editing} onClick={() => void fetchPage()}>刷新</Button>
-                <Typography.Text type="secondary">共 {editing ? editRows!.length : total} 行</Typography.Text>
+                <Button icon={<ReloadOutlined/>} onClick={() => void fetchPage()}>刷新</Button>
+                <Typography.Text type="secondary">
+                    共 {total} 行{newRows.length > 0 ? `（另有 ${newRows.length} 行待插入）` : ''}
+                </Typography.Text>
                 <Divider type="vertical"/>
-                {!editing ? (
-                    <Tooltip title={pkCols.length ? '' : '没有主键（或视图），无法定位行，不能编辑'}>
-                        <Button disabled={pkCols.length === 0} onClick={enterEdit}>编辑数据</Button>
-                    </Tooltip>
-                ) : (
-                    <>
-                        <Button icon={<PlusOutlined/>} disabled={saving} onClick={addRow}>新增行</Button>
-                        <Button disabled={saving || selRows.length === 0} onClick={toggleDeleteSelected}>
-                            {allSelDeleted ? `恢复选中 (${selRows.length})` : `删除选中 (${selRows.length})`}
-                        </Button>
-                        <Button type="primary" loading={saving} disabled={pending === 0} onClick={() => void save()}>
-                            保存{pending > 0 ? ` (${pending})` : ''}
-                        </Button>
-                        {pending > 0 ? (
-                            <Popconfirm title="放弃未保存的修改？" onConfirm={exitEdit}>
-                                <Button danger disabled={saving}>放弃</Button>
-                            </Popconfirm>
-                        ) : (
-                            <Button disabled={saving} onClick={exitEdit}>退出编辑</Button>
-                        )}
-                    </>
-                )}
+                <Button icon={<PlusOutlined/>} onClick={addRow}>新增一行</Button>
+                <Tooltip title={pkCols.length ? '' : '没有主键（或视图），无法定位行，不能删除'}>
+                    <Button danger disabled={selCount === 0 || pkCols.length === 0} onClick={() => void deleteSelected()}>
+                        删除选中{selCount > 0 ? ` (${selCount})` : ''}
+                    </Button>
+                </Tooltip>
+                <Typography.Text type="secondary">双击单元格修改，失焦或回车提交</Typography.Text>
             </Space>
             {error && <Alert type="error" showIcon style={{whiteSpace: 'pre-wrap'}} message={error}/>}
             <div style={{flex: 1, minHeight: 0, overflow: 'auto'}}>
@@ -321,8 +388,8 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
                     columns={gridColumns}
                     dataSource={dataSource}
                     scroll={{x: true}}
-                    rowSelection={editing ? {selectedRowKeys: selected, onChange: setSelected} : undefined}
-                    pagination={editing ? false : {
+                    rowSelection={{selectedRowKeys: selected, onChange: setSelected}}
+                    pagination={{
                         current: page,
                         pageSize,
                         total,
@@ -331,7 +398,7 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
                         pageSizeOptions: [50, 100, 200, 500],
                     }}
                     onChange={(pag, _filters, sorterRaw) => {
-                        if (editing) return
+                        setSelected([]) // 行 key 是当前页下标，翻页/重排后清空选择避免误删
                         if (pag.pageSize && pag.pageSize !== pageSize) {
                             setPageSize(pag.pageSize)
                             setPage(1)
