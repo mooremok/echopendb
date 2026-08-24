@@ -148,6 +148,23 @@ body.sidebar-resizing * {
 .main-tabs > .ant-tabs-body-holder > .ant-tabs-body > .ant-tabs-content,
 .main-tabs > div > .ant-tabs-body-holder > .ant-tabs-body > .ant-tabs-content { padding: 12px; }
 
+/* ---- 数据表列宽拖拽把手（DataGrid）：列头右缘 6px，勾选列与末列不显示 ---- */
+.ant-table-thead > tr > th { position: relative; }
+.col-resizer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 2;
+}
+.col-resizer:hover,
+.col-resizer:active { background: rgba(53, 116, 240, 0.35); }
+th.ant-table-selection-column .col-resizer,
+.ant-table-thead > tr > th:last-child .col-resizer { display: none; }
+body.col-resizing, body.col-resizing * { cursor: col-resize !important; }
+
 /* 确认弹窗里的 SQL 预览块 */
 .sql-preview {
   max-height: 220px;

@@ -1,8 +1,33 @@
 import {useCallback, useEffect, useRef, useState} from 'react'
+import type {ComponentProps, MouseEvent as ReactMouseEvent} from 'react'
 import {Alert, App as AntApp, Button, Divider, Input, Space, Table, Tooltip, Typography, type TableProps} from 'antd'
 import {CheckOutlined, CloseOutlined, PlusOutlined, ReloadOutlined} from '@ant-design/icons'
 import {api, ddl, errMsg} from '../api'
 import {quoteIdent} from '../sqlTemplates'
+
+// 列宽下限：再窄数字/图标就完全不可见了
+const COL_MIN_W = 20
+
+// 列头单元格：右缘 6px 拖拽把手（勾选列与最后一列由 CSS 隐藏把手，总宽因此恒定不变）
+function ResizableTh({onColResize, children, ...rest}: ComponentProps<'th'> & {
+    onColResize?: (th: HTMLTableCellElement, e: ReactMouseEvent<HTMLSpanElement>) => void
+}) {
+    const ref = useRef<HTMLTableCellElement>(null)
+    return (
+        <th {...rest} ref={ref}>
+            {children}
+            <span
+                className="col-resizer"
+                onMouseDown={e => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    if (ref.current) onColResize?.(ref.current, e)
+                }}
+                onClick={e => e.stopPropagation() /* 拖完的 click 不触发排序 */}
+            />
+        </th>
+    )
+}
 
 interface Props {
     dsId: string
@@ -52,6 +77,59 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
     // commit 的幂等保护：回车后会紧跟一次 blur，ref 同步清掉避免提交两次
     const commitGuard = useRef(false)
     const ridSeq = useRef(0)
+
+    // 手工列宽（下标对应 gridColumns）。拖列头右缘调整：相邻两列此消彼长、表格总宽不变；
+    // 首次拖动时把全部列宽从 DOM 实测后固定（colgroup 直接改像素，零 React 渲染），松手一次性写回 state
+    const [colWidths, setColWidths] = useState<Record<number, number>>({})
+    const colSig = columns.join('\u0000') + (newRows.length > 0 ? '|ops' : '')
+    useEffect(() => {
+        setColWidths({})
+    }, [colSig])
+
+    const startColResize = useCallback((th: HTMLTableCellElement, e: ReactMouseEvent<HTMLSpanElement>) => {
+        const table = th.closest('table')
+        if (!table) return
+        const ths = Array.from(table.querySelectorAll('thead th')) as HTMLTableCellElement[]
+        const cols = Array.from(table.querySelectorAll('colgroup col')) as HTMLTableColElement[]
+        const i = ths.indexOf(th)
+        const j = i + 1
+        if (i <= 0 || j >= ths.length) return // 第 0 个 th 是勾选列；末列没有把手
+        // 实测全部列宽并固定到 colgroup，之后的「总宽不变」才有像素级基准
+        const widths = ths.map(t => t.getBoundingClientRect().width)
+        widths.forEach((w, k) => {
+            if (cols[k]) cols[k].style.width = `${w}px`
+        })
+        const pair = widths[i] + widths[j]
+        const startX = e.clientX
+        let wi = widths[i]
+        let raf = 0
+        document.body.classList.add('col-resizing')
+        const place = () => {
+            raf = 0
+            if (cols[i]) cols[i].style.width = `${wi}px`
+            if (cols[j]) cols[j].style.width = `${pair - wi}px`
+        }
+        const move = (ev: globalThis.MouseEvent) => {
+            wi = Math.min(pair - COL_MIN_W, Math.max(COL_MIN_W, widths[i] + ev.clientX - startX))
+            if (raf === 0) raf = requestAnimationFrame(place)
+        }
+        const up = () => {
+            window.removeEventListener('mousemove', move)
+            window.removeEventListener('mouseup', up)
+            document.body.classList.remove('col-resizing')
+            if (raf !== 0) cancelAnimationFrame(raf)
+            // 写回 state：th 下标 - 1 = gridColumns 下标（第 0 个 th 是勾选列）
+            setColWidths(() => {
+                const m: Record<number, number> = {}
+                widths.forEach((w, k) => {
+                    if (k > 0) m[k - 1] = k === i ? wi : (k === j ? pair - wi : w)
+                })
+                return m
+            })
+        }
+        window.addEventListener('mousemove', move)
+        window.addEventListener('mouseup', up)
+    }, [])
 
     const fetchPage = useCallback(async () => {
         setLoading(true)
@@ -330,6 +408,7 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
         ...columns.map((c, ci) => ({
             title: c,
             key: c,
+            width: colWidths[ci],
             ellipsis: true,
             sorter: true,
             sortOrder: order?.col === c ? (order.dir === 'ASC' ? 'ascend' as const : 'descend' as const) : undefined,
@@ -338,7 +417,7 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
         ...(newRows.length > 0 ? [{
             key: '__newrow_ops',
             title: '',
-            width: 84,
+            width: colWidths[columns.length] ?? 84,
             fixed: 'right' as const,
             render: (_v: unknown, rec: GridRec) => rec.row ? (
                 <Space size={0}>
@@ -394,6 +473,9 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
                     columns={gridColumns}
                     dataSource={dataSource}
                     scroll={{x: true}}
+                    components={{header: {cell: (props: ComponentProps<'th'>) => (
+                        <ResizableTh {...props} onColResize={startColResize}/>
+                    )}}}
                     rowSelection={{selectedRowKeys: selected, onChange: setSelected}}
                     pagination={{
                         current: page,
