@@ -1,11 +1,12 @@
-import {memo, useMemo, useState} from 'react'
+import {forwardRef, memo, useImperativeHandle, useMemo, useState} from 'react'
 import type {Key, MouseEvent} from 'react'
 import {App as AntApp, Button, Dropdown, Empty, Input, Tag, Tooltip, Tree} from 'antd'
 import type {DataNode, EventDataNode} from 'antd/es/tree'
 import type {MenuProps} from 'antd'
 import {
-    CodeOutlined, DatabaseOutlined, DeleteOutlined, EditOutlined, EyeOutlined, LoadingOutlined,
-    PlusOutlined, ReloadOutlined, SearchOutlined, TableOutlined,
+    ClearOutlined, CodeOutlined, DatabaseOutlined, DeleteOutlined, EditOutlined, EyeOutlined,
+    FolderOpenOutlined, LoadingOutlined, PlusOutlined, ProfileOutlined, ReloadOutlined,
+    SearchOutlined, TableOutlined,
 } from '@ant-design/icons'
 import {api, ColumnInfo, DataSource, errMsg, TableInfo, writeClientLog} from '../api'
 import type {SQLKind} from '../sqlTemplates'
@@ -19,6 +20,17 @@ type NodeMeta =
 
 type TableMeta = Extract<NodeMeta, { kind: 'table' | 'view' }>
 
+export interface TableTarget {
+    dsId: string
+    dbName: string
+    tableName: string
+}
+
+// 供外部（表设计器保存后）刷新某个库下的表列表与列缓存
+export interface TreeHandle {
+    refreshDb: (dsId: string, dbName: string) => void
+}
+
 interface ObjNode extends DataNode {
     meta: NodeMeta
     text: string
@@ -29,7 +41,12 @@ interface Props {
     onCreate: () => void
     onEdit: (ds: DataSource) => void
     onDelete: (id: string) => void
-    onGenSQL: (t: { dsId: string; dbName: string; tableName: string }, kind: SQLKind) => void
+    onGenSQL: (t: TableTarget, kind: SQLKind) => void
+    onOpenTable: (t: TableTarget, isView: boolean, view: 'data' | 'cols') => void
+    onCreateTable: (t: { dsId: string; dbName: string }) => void
+    onRenameTable: (t: TableTarget) => void
+    onTruncateTable: (t: TableTarget) => void
+    onDropTable: (t: TableTarget, isView: boolean) => void
 }
 
 function dsNode(ds: DataSource, loading: boolean): ObjNode {
@@ -126,7 +143,10 @@ function attachChildren(n: ObjNode, childrenMap: Record<string, ObjNode[]>): Obj
 }
 
 // memo：拖拽侧栏宽度变化会重渲染 App，树本身与宽度无关，跳过整棵树的重渲染
-export default memo(function ObjectTree({items, onCreate, onEdit, onDelete, onGenSQL}: Props) {
+const ObjectTree = memo(forwardRef<TreeHandle, Props>(function ObjectTree(
+    {items, onCreate, onEdit, onDelete, onGenSQL, onOpenTable, onCreateTable, onRenameTable, onTruncateTable, onDropTable},
+    ref,
+) {
     const {message, modal} = AntApp.useApp()
     const [childrenMap, setChildrenMap] = useState<Record<string, ObjNode[]>>({})
     const [loadingMap, setLoadingMap] = useState<Record<string, boolean>>({})
@@ -137,6 +157,22 @@ export default memo(function ObjectTree({items, onCreate, onEdit, onDelete, onGe
     function setLoading(key: string, v: boolean) {
         setLoadingMap(prev => ({...prev, [key]: v}))
     }
+
+    // 外部触发刷新某库：重新加载表列表，同时作废该库下所有表的列缓存（结构可能已变）
+    useImperativeHandle(ref, () => ({
+        refreshDb(dsId: string, dbName: string) {
+            const key = `ds:${dsId}/db:${dbName}`
+            setExpandedKeys(prev => Array.from(new Set([...prev, key])))
+            setChildrenMap(prev => {
+                const next: Record<string, ObjNode[]> = {}
+                for (const k of Object.keys(prev)) {
+                    if (!k.startsWith(`${key}/t:`)) next[k] = prev[k]
+                }
+                return next
+            })
+            void loadChildren({kind: 'db', dsId, dbName}, key)
+        },
+    }), [])
 
     async function loadChildren(m: NodeMeta, key: string) {
         if (m.kind === 'column') return
@@ -193,15 +229,28 @@ export default memo(function ObjectTree({items, onCreate, onEdit, onDelete, onGe
             items.push({key: 'edit', label: '编辑连接', icon: <EditOutlined/>})
             items.push({key: 'delete', label: '删除连接', icon: <DeleteOutlined/>, danger: true})
         }
+        if (n.meta.kind === 'db') {
+            items.push({key: 'newtable', label: '新建表', icon: <PlusOutlined/>})
+        }
         if (n.meta.kind === 'table' || n.meta.kind === 'view') {
+            const isView = n.meta.kind === 'view'
+            items.push({key: 'open', label: isView ? '打开视图' : '打开表', icon: <FolderOpenOutlined/>})
+            if (!isView) {
+                items.push({key: 'design', label: '设计表', icon: <ProfileOutlined/>})
+            }
             // 视图只能 SELECT，其余模板对视图无意义
-            const kinds: SQLKind[] = n.meta.kind === 'view' ? ['select'] : ['select', 'insert', 'update', 'delete']
+            const kinds: SQLKind[] = isView ? ['select'] : ['select', 'insert', 'update', 'delete']
             items.push({
                 key: 'gen',
                 label: '生成 SQL',
                 icon: <CodeOutlined/>,
                 children: kinds.map(k => ({key: `gen:${k}`, label: genLabels[k]})),
             })
+            if (!isView) {
+                items.push({key: 'rename', label: '重命名', icon: <EditOutlined/>})
+                items.push({key: 'truncate', label: '清空数据', icon: <ClearOutlined/>})
+            }
+            items.push({key: 'drop', label: isView ? '删除视图' : '删除表', icon: <DeleteOutlined/>, danger: true})
         }
         if (n.meta.kind !== 'column') {
             items.push({key: 'refresh', label: '刷新', icon: <ReloadOutlined/>})
@@ -218,24 +267,50 @@ export default memo(function ObjectTree({items, onCreate, onEdit, onDelete, onGe
             }
             return
         }
-        if (action === 'edit') {
-            const ds = items.find(d => d.id === n.meta.dsId)
-            if (ds) onEdit(ds)
-        } else if (action === 'delete') {
-            const ds = items.find(d => d.id === n.meta.dsId)
-            if (!ds) return
-            modal.confirm({
-                title: `删除数据源「${ds.name}」？`,
-                content: '仅删除本工具中的连接配置，不影响数据库本身',
-                okText: '删除',
-                okButtonProps: {danger: true},
-                cancelText: '取消',
-                onOk: () => onDelete(ds.id),
-            })
-        } else if (action === 'refresh') {
-            const key = String(n.key)
-            setExpandedKeys(prev => Array.from(new Set([...prev, key])))
-            void loadChildren(n.meta, key)
+        const m = n.meta
+        switch (action) {
+            case 'edit': {
+                const ds = items.find(d => d.id === m.dsId)
+                if (ds) onEdit(ds)
+                break
+            }
+            case 'delete': {
+                const ds = items.find(d => d.id === m.dsId)
+                if (!ds) return
+                modal.confirm({
+                    title: `删除数据源「${ds.name}」？`,
+                    content: '仅删除本工具中的连接配置，不影响数据库本身',
+                    okText: '删除',
+                    okButtonProps: {danger: true},
+                    cancelText: '取消',
+                    onOk: () => onDelete(ds.id),
+                })
+                break
+            }
+            case 'refresh': {
+                const key = String(n.key)
+                setExpandedKeys(prev => Array.from(new Set([...prev, key])))
+                void loadChildren(m, key)
+                break
+            }
+            case 'newtable':
+                if (m.kind === 'db') onCreateTable(m)
+                break
+            case 'open':
+                if (m.kind === 'table' || m.kind === 'view') onOpenTable(m, m.kind === 'view', 'data')
+                break
+            case 'design':
+                if (m.kind === 'table') onOpenTable(m, false, 'cols')
+                break
+            case 'rename':
+                if (m.kind === 'table') onRenameTable(m)
+                break
+            case 'truncate':
+                if (m.kind === 'table') onTruncateTable(m)
+                break
+            case 'drop':
+                if (m.kind === 'table' || m.kind === 'view') onDropTable(m, m.kind === 'view')
+                break
         }
     }
 
@@ -269,6 +344,13 @@ export default memo(function ObjectTree({items, onCreate, onEdit, onDelete, onGe
                     expandedKeys={expandedKeys}
                     onExpand={handleExpand}
                     expandAction="doubleClick"
+                    onDoubleClick={(_, node) => {
+                        // 桌面惯例：双击表/视图 = 打开数据页签；ds/库 双击仍是展开（expandAction）
+                        const n = node as unknown as ObjNode
+                        if (n.meta.kind === 'table' || n.meta.kind === 'view') {
+                            onOpenTable(n.meta, n.meta.kind === 'view', 'data')
+                        }
+                    }}
                     onRightClick={({event, node}) => {
                         const e = event as MouseEvent
                         setMenuState({x: e.clientX, y: e.clientY, node: node as unknown as ObjNode})
@@ -296,4 +378,6 @@ export default memo(function ObjectTree({items, onCreate, onEdit, onDelete, onGe
             </Dropdown>
         </div>
     )
-})
+}))
+
+export default ObjectTree

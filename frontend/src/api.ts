@@ -1,6 +1,8 @@
 import {
+    BuildTableDDL,
     DeleteDataSource,
     ExecuteSQL,
+    GetTableInfo,
     ListColumns,
     ListDataSources,
     ListDatabases,
@@ -10,13 +12,15 @@ import {
     TestDataSource,
     WriteClientLog,
 } from '../wailsjs/go/main/App'
-import {datasource, meta, sqlrun} from '../wailsjs/go/models'
+import {datasource, ddl, meta, sqlrun} from '../wailsjs/go/models'
 
 export type DataSource = datasource.DataSource
 export type TableInfo = meta.TableInfo
 export type ColumnInfo = meta.ColumnInfo
+export type IndexInfo = meta.IndexInfo
+export type TableDetail = meta.TableDetail
 export type StmtResult = sqlrun.StmtResult
-export {datasource, meta}
+export {datasource, meta, ddl}
 
 // wails 桥接把 Go 错误拒绝为 Error 对象或字符串，统一取纯文本，避免「Error:」前缀
 export function errMsg(e: unknown): string {
@@ -43,4 +47,6 @@ export const api = {
     listTables: ListTables,
     listColumns: ListColumns,
     executeSQL: ExecuteSQL,
+    getTableInfo: GetTableInfo,
+    buildTableDDL: BuildTableDDL,
 }

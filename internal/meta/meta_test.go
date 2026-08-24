@@ -149,7 +149,14 @@ func TestMySQLMeta(t *testing.T) {
 		t.Fatalf("库列表应包含 %s，实际 %v", ds.Database, dbs)
 	}
 
-	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS _meta_check (id INT PRIMARY KEY, nm VARCHAR(20) NULL COMMENT '名称')`); err != nil {
+	// DROP 保证结构是本测试定义的版本（旧运行的表可能没有索引）
+	if _, err := db.Exec(`DROP TABLE IF EXISTS _meta_check`); err != nil {
+		t.Fatalf("清理旧表失败: %v", err)
+	}
+	if _, err := db.Exec(`CREATE TABLE _meta_check (
+		id INT AUTO_INCREMENT PRIMARY KEY,
+		nm VARCHAR(20) NULL COMMENT '名称',
+		KEY idx_nm (nm))`); err != nil {
 		t.Fatalf("建表失败: %v", err)
 	}
 	t.Cleanup(func() {
@@ -183,7 +190,104 @@ func TestMySQLMeta(t *testing.T) {
 	if cols[0].Name != "id" || cols[0].Key != "PRI" || cols[0].Nullable {
 		t.Fatalf("id 列信息不符: %+v", cols[0])
 	}
+	if !strings.Contains(cols[0].Extra, "auto_increment") {
+		t.Fatalf("id 列 Extra 应含 auto_increment，实际 %q", cols[0].Extra)
+	}
 	if cols[1].Name != "nm" || cols[1].Comment != "名称" || !cols[1].Nullable {
 		t.Fatalf("nm 列信息不符: %+v", cols[1])
+	}
+
+	idx, err := ListIndexes(db, ds.Type, ds.Database, "_meta_check")
+	if err != nil {
+		t.Fatalf("ListIndexes: %v", err)
+	}
+	var primary, idxNm IndexInfo
+	for _, ix := range idx {
+		switch ix.Name {
+		case "PRIMARY":
+			primary = ix
+		case "idx_nm":
+			idxNm = ix
+		}
+	}
+	if !primary.Primary || !primary.Unique || strings.Join(primary.Columns, ",") != "id" || primary.Type != "BTREE" {
+		t.Fatalf("PRIMARY 索引不符: %+v", primary)
+	}
+	if idxNm.Name == "" || idxNm.Unique || strings.Join(idxNm.Columns, ",") != "nm" {
+		t.Fatalf("idx_nm 索引不符: %+v", idxNm)
+	}
+
+	ddl, err := TableDDL(db, ds.Type, ds.Database, "_meta_check")
+	if err != nil {
+		t.Fatalf("TableDDL: %v", err)
+	}
+	if !strings.Contains(ddl, "CREATE TABLE `_meta_check`") || !strings.Contains(ddl, "idx_nm") {
+		t.Fatalf("建表 DDL 不符: %s", ddl)
+	}
+}
+
+func TestSQLiteIndexAndDDL(t *testing.T) {
+	db := openSQLite(t)
+	for _, q := range []string{
+		`CREATE TABLE t1 (id INTEGER PRIMARY KEY, a TEXT NOT NULL, b TEXT)`,
+		`CREATE UNIQUE INDEX idx_a ON t1(a)`,
+		`CREATE INDEX idx_ab ON t1(a, b)`,
+		`CREATE TABLE tt (x TEXT, y TEXT, PRIMARY KEY (x, y))`,
+		`CREATE VIEW v1 AS SELECT a FROM t1`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("建对象失败 %q: %v", q, err)
+		}
+	}
+
+	idx, err := ListIndexes(db, datasource.TypeSQLite, "main", "t1")
+	if err != nil {
+		t.Fatalf("ListIndexes: %v", err)
+	}
+	// idx_a 唯一单列；idx_ab 非唯一双列
+	var a, ab IndexInfo
+	for _, ix := range idx {
+		switch ix.Name {
+		case "idx_a":
+			a = ix
+		case "idx_ab":
+			ab = ix
+		}
+	}
+	if a.Name == "" || !a.Unique || strings.Join(a.Columns, ",") != "a" {
+		t.Fatalf("idx_a 不符: %+v", a)
+	}
+	if ab.Name == "" || ab.Unique || strings.Join(ab.Columns, ",") != "a,b" {
+		t.Fatalf("idx_ab 不符: %+v", ab)
+	}
+
+	// 复合主键表：origin='pk' 的自动索引
+	idx, err = ListIndexes(db, datasource.TypeSQLite, "main", "tt")
+	if err != nil {
+		t.Fatalf("ListIndexes(tt): %v", err)
+	}
+	if len(idx) != 1 || !idx[0].Primary || strings.Join(idx[0].Columns, ",") != "x,y" {
+		t.Fatalf("tt 主键索引不符: %+v", idx)
+	}
+
+	// 视图无索引，不报错
+	idx, err = ListIndexes(db, datasource.TypeSQLite, "main", "v1")
+	if err != nil || len(idx) != 0 {
+		t.Fatalf("视图索引应为空且不报错: %v %v", idx, err)
+	}
+
+	ddl, err := TableDDL(db, datasource.TypeSQLite, "main", "t1")
+	if err != nil {
+		t.Fatalf("TableDDL: %v", err)
+	}
+	if !strings.Contains(ddl, "CREATE TABLE t1") || !strings.Contains(ddl, `b TEXT`) || !strings.HasSuffix(ddl, ";") {
+		t.Fatalf("t1 DDL 不符: %s", ddl)
+	}
+	ddl, err = TableDDL(db, datasource.TypeSQLite, "main", "v1")
+	if err != nil {
+		t.Fatalf("TableDDL(视图): %v", err)
+	}
+	if !strings.Contains(ddl, "CREATE VIEW v1") {
+		t.Fatalf("视图 DDL 不符: %s", ddl)
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"echopendb/internal/datasource"
+	"echopendb/internal/ddl"
 	"echopendb/internal/meta"
 	"echopendb/internal/sqlrun"
 )
@@ -240,6 +241,32 @@ func (a *App) ListColumns(dsID, dbName, tableName string) ([]meta.ColumnInfo, er
 		return nil, err
 	}
 	return meta.ListColumns(conn, ds.Type, dbName, tableName)
+}
+
+// GetTableInfo 表管理页签一次取齐列/索引/DDL（视图的索引为空）
+func (a *App) GetTableInfo(dsID, dbName, tableName string) (meta.TableDetail, error) {
+	conn, ds, err := a.getConn(dsID, "")
+	if err != nil {
+		return meta.TableDetail{}, err
+	}
+	cols, err := meta.ListColumns(conn, ds.Type, dbName, tableName)
+	if err != nil {
+		return meta.TableDetail{}, err
+	}
+	idx, err := meta.ListIndexes(conn, ds.Type, dbName, tableName)
+	if err != nil {
+		return meta.TableDetail{}, err
+	}
+	ddl, err := meta.TableDDL(conn, ds.Type, dbName, tableName)
+	if err != nil {
+		return meta.TableDetail{}, err
+	}
+	return meta.TableDetail{Columns: cols, Indexes: idx, DDL: ddl}, nil
+}
+
+// BuildTableDDL 可视化建表/改表设计器：按方言生成 DDL（只生成不执行）
+func (a *App) BuildTableDDL(req ddl.Request) (string, error) {
+	return ddl.Build(req)
 }
 
 // ExecuteSQL 在指定数据源/库上执行 SQL：多条按分号拆分逐条执行，

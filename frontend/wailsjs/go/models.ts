@@ -57,6 +57,118 @@ export namespace datasource {
 
 }
 
+export namespace ddl {
+	
+	export class OrigCol {
+	    name: string;
+	    type: string;
+	    nullable: boolean;
+	    default: string;
+	    comment: string;
+	    auto: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new OrigCol(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.type = source["type"];
+	        this.nullable = source["nullable"];
+	        this.default = source["default"];
+	        this.comment = source["comment"];
+	        this.auto = source["auto"];
+	    }
+	}
+	export class ColSpec {
+	    name: string;
+	    type: string;
+	    nullable: boolean;
+	    default: string;
+	    comment: string;
+	    auto: boolean;
+	    pk: boolean;
+	    orig?: OrigCol;
+	
+	    static createFrom(source: any = {}) {
+	        return new ColSpec(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.type = source["type"];
+	        this.nullable = source["nullable"];
+	        this.default = source["default"];
+	        this.comment = source["comment"];
+	        this.auto = source["auto"];
+	        this.pk = source["pk"];
+	        this.orig = this.convertValues(source["orig"], OrigCol);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class Request {
+	    alter: boolean;
+	    mysql: boolean;
+	    table: string;
+	    comment: string;
+	    columns: ColSpec[];
+	    origColumns: OrigCol[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Request(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.alter = source["alter"];
+	        this.mysql = source["mysql"];
+	        this.table = source["table"];
+	        this.comment = source["comment"];
+	        this.columns = this.convertValues(source["columns"], ColSpec);
+	        this.origColumns = this.convertValues(source["origColumns"], OrigCol);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
 export namespace meta {
 	
 	export class ColumnInfo {
@@ -65,6 +177,7 @@ export namespace meta {
 	    nullable: boolean;
 	    key: string;
 	    default?: string;
+	    extra: string;
 	    comment: string;
 	
 	    static createFrom(source: any = {}) {
@@ -78,8 +191,63 @@ export namespace meta {
 	        this.nullable = source["nullable"];
 	        this.key = source["key"];
 	        this.default = source["default"];
+	        this.extra = source["extra"];
 	        this.comment = source["comment"];
 	    }
+	}
+	export class IndexInfo {
+	    name: string;
+	    columns: string[];
+	    unique: boolean;
+	    primary: boolean;
+	    type: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new IndexInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.columns = source["columns"];
+	        this.unique = source["unique"];
+	        this.primary = source["primary"];
+	        this.type = source["type"];
+	    }
+	}
+	export class TableDetail {
+	    columns: ColumnInfo[];
+	    indexes: IndexInfo[];
+	    ddl: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TableDetail(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.columns = this.convertValues(source["columns"], ColumnInfo);
+	        this.indexes = this.convertValues(source["indexes"], IndexInfo);
+	        this.ddl = source["ddl"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class TableInfo {
 	    name: string;

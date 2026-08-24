@@ -1,13 +1,17 @@
 import {useCallback, useEffect, useRef, useState} from 'react'
 import type {PointerEvent as ReactPointerEvent} from 'react'
-import {Alert, Layout, Typography, App as AntApp} from 'antd'
+import {Alert, Input, Layout, Modal, Space, Tabs, Typography, App as AntApp} from 'antd'
 import {DatabaseOutlined, RobotOutlined} from '@ant-design/icons'
 import {api, DataSource, errMsg} from './api'
 import type {SQLKind} from './sqlTemplates'
+import {quoteIdent} from './sqlTemplates'
 import ObjectTree from './components/ObjectTree'
+import type {TableTarget, TreeHandle} from './components/ObjectTree'
 import DataSourceModal from './components/DataSourceModal'
 import Workbench from './components/Workbench'
 import type {WorkbenchHandle} from './components/Workbench'
+import TableDetail from './components/TableDetail'
+import TableDesigner from './components/TableDesigner'
 
 const {Sider, Content} = Layout
 
@@ -17,13 +21,24 @@ function loadSiderWidth(): number {
     return Number.isFinite(v) && v >= 220 && v <= 560 ? v : 320
 }
 
+interface TableTab extends TableTarget {
+    key: string
+    isView: boolean
+    view: string // 表页签内当前子页：cols | index | ddl | data
+}
+
 export default function App() {
-    const {message} = AntApp.useApp()
+    const {message, modal} = AntApp.useApp()
     const [dataSources, setDataSources] = useState<DataSource[]>([])
     const [loadError, setLoadError] = useState<string | null>(null)
     const [modalOpen, setModalOpen] = useState(false)
     const [editing, setEditing] = useState<DataSource | null>(null)
     const [siderWidth, setSiderWidth] = useState<number>(loadSiderWidth)
+    const [tableTabs, setTableTabs] = useState<TableTab[]>([])
+    const [activeTab, setActiveTab] = useState('sql')
+    const [createTarget, setCreateTarget] = useState<{ dsId: string; dbName: string } | null>(null)
+    const [renameTarget, setRenameTarget] = useState<TableTarget | null>(null)
+    const [renameValue, setRenameValue] = useState('')
 
     // 拖拽调宽用「指示线 + 松手提交」：拖动期间只移动一条 transform 定位的竖线（零布局开销，
     // 树/编辑器/结果表这些重 DOM 完全不动），松手才一次性改宽度、单次重排。
@@ -84,7 +99,7 @@ export default function App() {
             message.success('已删除')
             await load()
         } catch (e) {
-            message.error(`删除失败：${e}`)
+            message.error(`删除失败：${errMsg(e)}`)
         }
     }, [message, load])
 
@@ -99,10 +114,118 @@ export default function App() {
     }, [])
 
     const workbenchRef = useRef<WorkbenchHandle>(null)
+    const treeRef = useRef<TreeHandle>(null)
+
     // 对象树右键「生成 SQL」→ 工作台切换目标并填入模板
-    const handleGenSQL = useCallback((t: { dsId: string; dbName: string; tableName: string }, kind: SQLKind) => {
+    const handleGenSQL = useCallback((t: TableTarget, kind: SQLKind) => {
         workbenchRef.current?.applyTemplate(t.dsId, t.dbName, t.tableName, kind)
     }, [])
+
+    const mysqlOf = useCallback(
+        (dsId: string) => dataSources.some(d => d.id === dsId && d.type === 'mysql'),
+        [dataSources],
+    )
+
+    // 执行 DDL：sqlrun 把单条错误写进结果项，这里统一翻成异常
+    const runDDL = useCallback(async (dsId: string, dbName: string, sql: string) => {
+        const rs = await api.executeSQL(dsId, dbName, sql)
+        const bad = rs.find(r => r.error)
+        if (bad) throw new Error(bad.error)
+        return rs
+    }, [])
+
+    const openTable = useCallback((t: TableTarget, isView: boolean, view: string) => {
+        const key = `t:${t.dsId}/${t.dbName}/${t.tableName}`
+        setTableTabs(prev => {
+            const found = prev.find(x => x.key === key)
+            if (!found) return [...prev, {key, ...t, isView, view}]
+            if (found.view === view) return prev
+            return prev.map(x => x.key === key ? {...x, view} : x)
+        })
+        setActiveTab(key)
+    }, [])
+
+    const handleDropTable = useCallback((t: TableTarget, isView: boolean) => {
+        const mysql = mysqlOf(t.dsId)
+        modal.confirm({
+            title: `删除${isView ? '视图' : '表'}「${t.tableName}」？`,
+            content: '该操作不可恢复',
+            okText: '删除',
+            okButtonProps: {danger: true},
+            cancelText: '取消',
+            onOk: async () => {
+                try {
+                    const sql = `DROP ${isView ? 'VIEW' : 'TABLE'} ${quoteIdent(t.tableName, mysql)};`
+                    await runDDL(t.dsId, t.dbName, sql)
+                    message.success('已删除')
+                    const key = `t:${t.dsId}/${t.dbName}/${t.tableName}`
+                    setTableTabs(prev => prev.filter(x => x.key !== key))
+                    setActiveTab(prev => (prev === key ? 'sql' : prev))
+                    treeRef.current?.refreshDb(t.dsId, t.dbName)
+                } catch (e) {
+                    message.error(errMsg(e))
+                }
+            },
+        })
+    }, [modal, message, mysqlOf, runDDL])
+
+    const handleTruncateTable = useCallback((t: TableTarget) => {
+        const mysql = mysqlOf(t.dsId)
+        modal.confirm({
+            title: `清空表「${t.tableName}」的全部数据？`,
+            content: '该操作不可恢复',
+            okText: '清空',
+            okButtonProps: {danger: true},
+            cancelText: '取消',
+            onOk: async () => {
+                try {
+                    // SQLite 无 TRUNCATE，DELETE FROM 语义相同
+                    const sql = mysql
+                        ? `TRUNCATE TABLE ${quoteIdent(t.tableName, true)};`
+                        : `DELETE FROM ${quoteIdent(t.tableName, false)};`
+                    const rs = await runDDL(t.dsId, t.dbName, sql)
+                    message.success(`已清空（影响 ${rs[0]?.affected ?? 0} 行）`)
+                } catch (e) {
+                    message.error(errMsg(e))
+                }
+            },
+        })
+    }, [modal, message, mysqlOf, runDDL])
+
+    const handleRenameTable = useCallback((t: TableTarget) => {
+        setRenameTarget(t)
+        setRenameValue(t.tableName)
+    }, [])
+
+    async function doRename() {
+        if (!renameTarget) return
+        const t = renameTarget
+        const name = renameValue.trim()
+        if (name === '' || name === t.tableName) {
+            setRenameTarget(null)
+            return
+        }
+        try {
+            const mysql = mysqlOf(t.dsId)
+            const sql = mysql
+                ? `RENAME TABLE ${quoteIdent(t.tableName, true)} TO ${quoteIdent(name, true)};`
+                : `ALTER TABLE ${quoteIdent(t.tableName, false)} RENAME TO ${quoteIdent(name, false)};`
+            await runDDL(t.dsId, t.dbName, sql)
+            message.success('已重命名')
+            const oldKey = `t:${t.dsId}/${t.dbName}/${t.tableName}`
+            const newKey = `t:${t.dsId}/${t.dbName}/${name}`
+            setTableTabs(prev => prev.map(x => x.key === oldKey
+                ? {...x, key: newKey, tableName: name}
+                : x))
+            setActiveTab(prev => (prev === oldKey ? newKey : prev))
+            treeRef.current?.refreshDb(t.dsId, t.dbName)
+            setRenameTarget(null)
+        } catch (e) {
+            message.error(errMsg(e))
+        }
+    }
+
+    const createMysql = createTarget ? mysqlOf(createTarget.dsId) : false
 
     return (
         <Layout style={{height: '100vh'}}>
@@ -123,6 +246,12 @@ export default function App() {
                             onEdit={handleEdit}
                             onDelete={handleDelete}
                             onGenSQL={handleGenSQL}
+                            onOpenTable={openTable}
+                            onCreateTable={t => setCreateTarget(t)}
+                            onRenameTable={handleRenameTable}
+                            onTruncateTable={handleTruncateTable}
+                            onDropTable={handleDropTable}
+                            ref={treeRef}
                         />
                     </div>
                 </div>
@@ -130,7 +259,43 @@ export default function App() {
                 <div ref={guideRef} className="sider-resize-guide"/>
             </Sider>
             <Content style={{overflow: 'hidden', background: '#fff', padding: 8, minHeight: 0}}>
-                <Workbench ref={workbenchRef} dataSources={dataSources}/>
+                <Tabs
+                    className="fill-tabs"
+                    type="card"
+                    activeKey={activeTab}
+                    onChange={setActiveTab}
+                    onEdit={(key, action) => {
+                        if (action === 'remove') {
+                            setTableTabs(prev => prev.filter(x => x.key !== key))
+                            setActiveTab(prev => (prev === key ? 'sql' : prev))
+                        }
+                    }}
+                    items={[
+                        {
+                            key: 'sql',
+                            label: 'SQL 工作台',
+                            closable: false,
+                            children: <Workbench ref={workbenchRef} dataSources={dataSources}/>,
+                        },
+                        ...tableTabs.map(t => ({
+                            key: t.key,
+                            label: `${t.tableName}${t.isView ? '（视图）' : ''}`,
+                            children: (
+                                <TableDetail
+                                    dsId={t.dsId}
+                                    dbName={t.dbName}
+                                    tableName={t.tableName}
+                                    mysql={mysqlOf(t.dsId)}
+                                    isView={t.isView}
+                                    view={t.view}
+                                    onView={v => setTableTabs(prev =>
+                                        prev.map(x => x.key === t.key ? {...x, view: v} : x))}
+                                    onSchemaChanged={() => treeRef.current?.refreshDb(t.dsId, t.dbName)}
+                                />
+                            ),
+                        })),
+                    ]}
+                />
             </Content>
             <Sider width={320} theme="light" style={{borderLeft: '1px solid #f0f0f0', overflow: 'auto'}}>
                 <div style={{padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 8}}>
@@ -150,6 +315,40 @@ export default function App() {
                     await load()
                 }}
             />
+            <TableDesigner
+                open={createTarget !== null}
+                mysql={createMysql}
+                alter={false}
+                dsId={createTarget?.dsId ?? ''}
+                dbName={createTarget?.dbName ?? ''}
+                table=""
+                columns={[]}
+                onCancel={() => setCreateTarget(null)}
+                onSaved={() => {
+                    const t = createTarget
+                    setCreateTarget(null)
+                    if (t) treeRef.current?.refreshDb(t.dsId, t.dbName)
+                }}
+            />
+            <Modal
+                open={renameTarget !== null}
+                title={`重命名表「${renameTarget?.tableName ?? ''}」`}
+                okText="重命名"
+                cancelText="取消"
+                onCancel={() => setRenameTarget(null)}
+                onOk={() => void doRename()}
+            >
+                <Space style={{marginTop: 8}}>
+                    <span>新表名</span>
+                    <Input
+                        style={{width: 260}}
+                        value={renameValue}
+                        autoFocus
+                        onChange={e => setRenameValue(e.target.value)}
+                        onPressEnter={() => void doRename()}
+                    />
+                </Space>
+            </Modal>
         </Layout>
     )
 }
