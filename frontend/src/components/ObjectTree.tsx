@@ -86,7 +86,10 @@ function columnNode(m: TableMeta, key: string, c: ColumnInfo): ObjNode {
         isLeaf: true,
         meta: {kind: 'column', dsId: m.dsId, dbName: m.dbName, tableName: m.tableName},
         title: (
-            <span style={{display: 'inline-flex', alignItems: 'center', gap: 6}}>
+            <span
+                style={{display: 'inline-flex', alignItems: 'center', gap: 6}}
+                title={`${c.name} ${c.type}`}
+            >
                 {c.key === 'PRI' && <Tag color="gold" style={{marginInlineEnd: 0}}>PK</Tag>}
                 <span>{c.name}</span>
                 <span style={{color: '#bfbfbf', fontSize: 12}}>{c.type}</span>

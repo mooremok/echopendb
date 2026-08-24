@@ -40,7 +40,7 @@ export default function App() {
 
     return (
         <Layout style={{height: '100vh'}}>
-            <Sider width={280} theme="light" style={{borderRight: '1px solid #f0f0f0', overflow: 'auto'}}>
+            <Sider width={320} theme="light" style={{borderRight: '1px solid #f0f0f0', overflow: 'auto'}}>
                 <div style={{padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 8}}>
                     <DatabaseOutlined style={{color: '#1677ff'}}/>
                     <Typography.Text strong>EchoOpenDB</Typography.Text>
