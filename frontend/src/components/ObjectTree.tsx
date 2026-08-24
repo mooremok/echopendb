@@ -35,6 +35,8 @@ function dsNode(ds: DataSource, loading: boolean): ObjNode {
         key: `ds:${ds.id}`,
         text: ds.name,
         meta: {kind: 'ds', dsId: ds.id},
+        // 未加载子节点前 children 为空，rc-tree 会把节点当叶子（无箭头、双击无效），必须显式声明非叶子
+        isLeaf: false,
         title: (
             <span style={{display: 'inline-flex', alignItems: 'center', gap: 6, overflow: 'hidden'}}>
                 <Tag color={ds.type === 'mysql' ? 'blue' : 'green'} style={{marginInlineEnd: 0}}>
@@ -52,6 +54,7 @@ function dbNode(dsId: string, name: string): ObjNode {
         key: `ds:${dsId}/db:${name}`,
         text: name,
         meta: {kind: 'db', dsId, dbName: name},
+        isLeaf: false,
         title: (
             <span>
                 <DatabaseOutlined style={{marginRight: 4, color: '#8c8c8c'}}/>
@@ -71,6 +74,7 @@ function tableNode(dsId: string, dbName: string, t: TableInfo): ObjNode {
         key: `ds:${dsId}/db:${dbName}/t:${t.name}`,
         text: t.name,
         meta: {kind: isView ? 'view' : 'table', dsId, dbName, tableName: t.name},
+        isLeaf: false,
         title: t.comment ? <Tooltip title={t.comment}>{label}</Tooltip> : label,
     }
 }
@@ -205,7 +209,7 @@ export default function ObjectTree({items, onCreate, onEdit, onDelete}: Props) {
     )
 
     return (
-        <div>
+        <div style={{userSelect: 'none'}}>
             <Button type="primary" block icon={<PlusOutlined/>} onClick={onCreate}>
                 新建数据源
             </Button>
