@@ -33,19 +33,20 @@ input, textarea, pre, code, [contenteditable],
   user-select: text;
 }
 
-/* ===== 滚动条：细、圆角、半透明。配合 main.go 注入的 OverlayScrollbar 启动参数
-   为覆盖式（平时隐形、滚动时浮现、不占布局宽度）；运行时不认参数的机器上
-   退化为这副细窄样式，同样不破坏布局 ===== */
+/* ===== 无感滚动条：滑块默认不画出来（10px 拖拽热区始终在，随时可直接拖），
+   鼠标悬停到某个区域时该区域的滚动条浮现，滚轮滚动时指针正悬在区域内同样可见。
+   纯 CSS 实现，不依赖 WebView2 运行时特性 ===== */
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track,
 ::-webkit-scrollbar-corner { background: transparent; }
 ::-webkit-scrollbar-thumb {
-  background: rgba(31, 35, 41, 0.22);
+  background-color: transparent;
   border-radius: 6px;
   border: 2px solid transparent;
   background-clip: content-box;
 }
-::-webkit-scrollbar-thumb:hover { background-color: rgba(31, 35, 41, 0.36); }
+*:hover::-webkit-scrollbar-thumb { background-color: rgba(31, 35, 41, 0.22); }
+::-webkit-scrollbar-thumb:hover { background-color: rgba(31, 35, 41, 0.38); }
 ::-webkit-scrollbar-thumb:active { background-color: rgba(31, 35, 41, 0.5); }
 
 /* 对象树节点内容单行显示，超长省略号，不折行 */

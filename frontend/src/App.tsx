@@ -285,7 +285,8 @@ export default function App() {
             <Content style={{overflow: 'hidden', background: 'var(--chrome-bg)', padding: 0, minHeight: 0}}>
                 <Tabs
                     className="main-tabs fill-tabs"
-                    type="card"
+                    type="editable-card"
+                    hideAdd
                     activeKey={activeTab}
                     onChange={setActiveTab}
                     onEdit={(key, action) => {
