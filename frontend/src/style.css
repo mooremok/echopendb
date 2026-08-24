@@ -37,3 +37,16 @@ body.sidebar-resizing * {
   cursor: col-resize !important;
   user-select: none !important;
 }
+
+/* 拖拽调宽的目标位置指示线：fixed + transform 移动，不触发布局 */
+.sider-resize-guide {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 3px;
+  background: #1677ff;
+  z-index: 1000;
+  display: none;
+  pointer-events: none;
+}

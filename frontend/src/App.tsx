@@ -25,38 +25,36 @@ export default function App() {
     const [editing, setEditing] = useState<DataSource | null>(null)
     const [siderWidth, setSiderWidth] = useState<number>(loadSiderWidth)
 
-    // 拖动过程直接写 Sider 的 DOM 样式、完全绕开 React（工作台里的 CodeMirror/结果表格
-    // 扛不住每帧一次重渲染），松手才提交一次状态与 DOM 对齐。
-    // Sider 的宽度由 flex/width/minWidth/maxWidth 四个内联样式共同决定，必须一起写。
-    const siderRef = useRef<HTMLDivElement>(null)
+    // 拖拽调宽用「指示线 + 松手提交」：拖动期间只移动一条 transform 定位的竖线（零布局开销，
+    // 树/编辑器/结果表这些重 DOM 完全不动），松手才一次性改宽度、单次重排。
+    // 此前 live resize 每像素全量重排整个窗口，WebView2 下必然卡顿（业界同款问题均改用此方案）。
+    const guideRef = useRef<HTMLDivElement>(null)
 
     function startResize(e: ReactPointerEvent<HTMLDivElement>) {
         e.preventDefault()
-        const el = siderRef.current
-        if (!el) return
+        const guide = guideRef.current
+        if (!guide) return
         const startX = e.clientX
         const startW = siderWidth
         let lastW = startW
         let raf = 0
         document.body.classList.add('sidebar-resizing')
-        const apply = () => {
+        guide.style.display = 'block'
+        const place = () => {
             raf = 0
-            el.style.flex = `0 0 ${lastW}px`
-            el.style.width = `${lastW}px`
-            el.style.minWidth = `${lastW}px`
-            el.style.maxWidth = `${lastW}px`
+            guide.style.transform = `translateX(${lastW}px)`
         }
+        place()
         const move = (ev: globalThis.PointerEvent) => {
             lastW = Math.min(560, Math.max(220, startW + ev.clientX - startX))
-            // rAF 合并高频 pointermove，一帧最多写一次样式
-            if (raf === 0) raf = requestAnimationFrame(apply)
+            if (raf === 0) raf = requestAnimationFrame(place)
         }
         const up = () => {
             window.removeEventListener('pointermove', move)
             window.removeEventListener('pointerup', up)
             document.body.classList.remove('sidebar-resizing')
             if (raf !== 0) cancelAnimationFrame(raf)
-            apply()
+            guide.style.display = 'none'
             setSiderWidth(lastW)
             localStorage.setItem('siderWidth', String(lastW))
         }
@@ -108,7 +106,7 @@ export default function App() {
 
     return (
         <Layout style={{height: '100vh'}}>
-            <Sider ref={siderRef} width={siderWidth} theme="light"
+            <Sider width={siderWidth} theme="light"
                    style={{position: 'relative', borderRight: '1px solid #f0f0f0'}}>
                 <div style={{height: '100%', overflow: 'auto'}}>
                     <div style={{padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 8}}>
@@ -129,6 +127,7 @@ export default function App() {
                     </div>
                 </div>
                 <div className="sider-resizer" onPointerDown={startResize}/>
+                <div ref={guideRef} className="sider-resize-guide"/>
             </Sider>
             <Content style={{overflow: 'hidden', background: '#fff', padding: 8, minHeight: 0}}>
                 <Workbench ref={workbenchRef} dataSources={dataSources}/>
