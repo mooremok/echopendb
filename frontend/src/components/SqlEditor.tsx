@@ -1,5 +1,5 @@
 import {useEffect, useRef} from 'react'
-import {Compartment, EditorState} from '@codemirror/state'
+import {Compartment, EditorState, Prec} from '@codemirror/state'
 import {EditorView, keymap} from '@codemirror/view'
 import {indentWithTab} from '@codemirror/commands'
 import {basicSetup} from 'codemirror'
@@ -40,14 +40,15 @@ export default function SqlEditor({value, onChange, mysql, running, onRun}: Prop
                 extensions: [
                     basicSetup,
                     keymap.of([indentWithTab]),
-                    keymap.of([{
+                    // basicSetup 的默认键位表把 Mod-Enter 绑成插入空行，必须用 Prec.high 压过它
+                    Prec.high(keymap.of([{
                         key: 'Mod-Enter',
                         preventDefault: true,
                         run: v => {
                             onRunRef.current(selectedOrAll(v))
                             return true
                         },
-                    }]),
+                    }])),
                     langComp.current.of(sql({dialect: mysql ? MySQL : SQLite})),
                     EditorView.updateListener.of(u => {
                         if (u.docChanged && u.state.doc.toString() !== valueRef.current) {
