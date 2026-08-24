@@ -2,23 +2,29 @@ package main
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"echopendb/internal/datasource"
+	"echopendb/internal/meta"
 )
 
 // App struct
 type App struct {
 	ctx   context.Context
 	store *datasource.Store
+	mu    sync.Mutex
+	conns map[string]*sql.DB // dsID → 元数据查询连接
 }
 
 // NewApp creates a new App application struct
 func NewApp() *App {
-	return &App{}
+	return &App{conns: make(map[string]*sql.DB)}
 }
 
 // startup is called when the app starts. The context is saved
@@ -42,6 +48,60 @@ func (a *App) ensureStore() (*datasource.Store, error) {
 	}
 	a.store = st
 	return st, nil
+}
+
+// resolveDS 按 ID 取完整数据源（含解密后的密码）
+func (a *App) resolveDS(id string) (datasource.DataSource, error) {
+	st, err := a.ensureStore()
+	if err != nil {
+		return datasource.DataSource{}, err
+	}
+	return st.Get(id)
+}
+
+// getMetaConn 取（并缓存）数据源的元数据连接。连接不带默认库，便于 MySQL 跨库浏览；
+// 配置变更/删除时由 closeConn 失效。
+func (a *App) getMetaConn(id string) (*sql.DB, datasource.DataSource, error) {
+	ds, err := a.resolveDS(id)
+	if err != nil {
+		return nil, ds, err
+	}
+	a.mu.Lock()
+	cached := a.conns[id]
+	a.mu.Unlock()
+	if cached != nil {
+		return cached, ds, nil
+	}
+	db, err := sql.Open(ds.DriverName(), ds.DSNNoDB())
+	if err != nil {
+		return nil, ds, fmt.Errorf("打开连接失败: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
+	defer cancel()
+	if err := db.PingContext(ctx); err != nil {
+		db.Close()
+		return nil, ds, fmt.Errorf("连接失败: %w", err)
+	}
+	a.mu.Lock()
+	if a.conns[id] != nil {
+		db.Close()
+		db = a.conns[id]
+	} else {
+		a.conns[id] = db
+	}
+	a.mu.Unlock()
+	return db, ds, nil
+}
+
+// closeConn 关闭并丢弃缓存连接（数据源已改配置或删除，旧连接不可再用）
+func (a *App) closeConn(id string) {
+	a.mu.Lock()
+	c := a.conns[id]
+	delete(a.conns, id)
+	a.mu.Unlock()
+	if c != nil {
+		c.Close()
+	}
 }
 
 // mask 返回去掉明文密码的副本（HasPassword 保留，供前端提示）
@@ -92,6 +152,7 @@ func (a *App) SaveDataSource(ds datasource.DataSource) (datasource.DataSource, e
 	if err := st.Save(&ds); err != nil {
 		return datasource.DataSource{}, err
 	}
+	a.closeConn(ds.ID) // 连接参数可能已变，旧缓存连接作废
 	saved, err := st.Get(ds.ID)
 	if err != nil {
 		return datasource.DataSource{}, err
@@ -105,7 +166,11 @@ func (a *App) DeleteDataSource(id string) error {
 	if err != nil {
 		return err
 	}
-	return st.Delete(id)
+	if err := st.Delete(id); err != nil {
+		return err
+	}
+	a.closeConn(id)
+	return nil
 }
 
 // TestDataSource 用表单当前内容真实连接测试（不落盘）。
@@ -134,4 +199,31 @@ func (a *App) PickSQLiteFile() (string, error) {
 			{DisplayName: "所有文件 (*.*)", Pattern: "*.*"},
 		},
 	})
+}
+
+// ListDatabases 对象树第一层：MySQL 列出账号可见的全部库，SQLite 固定 main
+func (a *App) ListDatabases(dsID string) ([]string, error) {
+	conn, ds, err := a.getMetaConn(dsID)
+	if err != nil {
+		return nil, err
+	}
+	return meta.ListDatabases(conn, ds.Type)
+}
+
+// ListTables 对象树第二层：指定库下的表与视图
+func (a *App) ListTables(dsID, dbName string) ([]meta.TableInfo, error) {
+	conn, ds, err := a.getMetaConn(dsID)
+	if err != nil {
+		return nil, err
+	}
+	return meta.ListTables(conn, ds.Type, dbName)
+}
+
+// ListColumns 对象树第三层：表的列
+func (a *App) ListColumns(dsID, dbName, tableName string) ([]meta.ColumnInfo, error) {
+	conn, ds, err := a.getMetaConn(dsID)
+	if err != nil {
+		return nil, err
+	}
+	return meta.ListColumns(conn, ds.Type, dbName, tableName)
 }

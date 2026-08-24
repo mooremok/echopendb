@@ -57,3 +57,46 @@ export namespace datasource {
 
 }
 
+export namespace meta {
+	
+	export class ColumnInfo {
+	    name: string;
+	    type: string;
+	    nullable: boolean;
+	    key: string;
+	    default?: string;
+	    comment: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ColumnInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.type = source["type"];
+	        this.nullable = source["nullable"];
+	        this.key = source["key"];
+	        this.default = source["default"];
+	        this.comment = source["comment"];
+	    }
+	}
+	export class TableInfo {
+	    name: string;
+	    type: string;
+	    comment: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TableInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.type = source["type"];
+	        this.comment = source["comment"];
+	    }
+	}
+
+}
+

@@ -6,8 +6,20 @@ export function DeleteDataSource(arg1) {
   return window['go']['main']['App']['DeleteDataSource'](arg1);
 }
 
+export function ListColumns(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ListColumns'](arg1, arg2, arg3);
+}
+
 export function ListDataSources() {
   return window['go']['main']['App']['ListDataSources']();
+}
+
+export function ListDatabases(arg1) {
+  return window['go']['main']['App']['ListDatabases'](arg1);
+}
+
+export function ListTables(arg1, arg2) {
+  return window['go']['main']['App']['ListTables'](arg1, arg2);
 }
 
 export function PickSQLiteFile() {

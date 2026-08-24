@@ -2,7 +2,7 @@ import {useCallback, useEffect, useState} from 'react'
 import {Alert, Layout, Typography, App as AntApp} from 'antd'
 import {DatabaseOutlined, RobotOutlined} from '@ant-design/icons'
 import {api, DataSource, errMsg} from './api'
-import ConnectionPanel from './components/ConnectionPanel'
+import ObjectTree from './components/ObjectTree'
 import DataSourceModal from './components/DataSourceModal'
 
 const {Sider, Content} = Layout
@@ -49,7 +49,7 @@ export default function App() {
                     {loadError !== null && (
                         <Alert type="error" showIcon message={loadError} style={{marginBottom: 8}}/>
                     )}
-                    <ConnectionPanel
+                    <ObjectTree
                         items={dataSources}
                         onCreate={() => {
                             setEditing(null)

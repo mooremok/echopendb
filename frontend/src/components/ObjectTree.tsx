@@ -1,0 +1,254 @@
+import {useMemo, useState} from 'react'
+import type {Key, MouseEvent} from 'react'
+import {App as AntApp, Button, Dropdown, Empty, Input, Tag, Tooltip, Tree} from 'antd'
+import type {DataNode, EventDataNode} from 'antd/es/tree'
+import type {MenuProps} from 'antd'
+import {
+    DatabaseOutlined, DeleteOutlined, EditOutlined, EyeOutlined, LoadingOutlined,
+    PlusOutlined, ReloadOutlined, SearchOutlined, TableOutlined,
+} from '@ant-design/icons'
+import {api, ColumnInfo, DataSource, errMsg, TableInfo} from '../api'
+
+// 可辨识联合：按 kind 收窄后 dsId/dbName/tableName 必然存在，不需要兜底值
+type NodeMeta =
+    | { kind: 'ds'; dsId: string }
+    | { kind: 'db'; dsId: string; dbName: string }
+    | { kind: 'table' | 'view'; dsId: string; dbName: string; tableName: string }
+    | { kind: 'column'; dsId: string; dbName: string; tableName: string }
+
+type TableMeta = Extract<NodeMeta, { kind: 'table' | 'view' }>
+
+interface ObjNode extends DataNode {
+    meta: NodeMeta
+    text: string
+}
+
+interface Props {
+    items: DataSource[]
+    onCreate: () => void
+    onEdit: (ds: DataSource) => void
+    onDelete: (id: string) => void
+}
+
+function dsNode(ds: DataSource, loading: boolean): ObjNode {
+    return {
+        key: `ds:${ds.id}`,
+        text: ds.name,
+        meta: {kind: 'ds', dsId: ds.id},
+        title: (
+            <span style={{display: 'inline-flex', alignItems: 'center', gap: 6, overflow: 'hidden'}}>
+                <Tag color={ds.type === 'mysql' ? 'blue' : 'green'} style={{marginInlineEnd: 0}}>
+                    {ds.type === 'mysql' ? 'MySQL' : 'SQLite'}
+                </Tag>
+                <span style={{overflow: 'hidden', textOverflow: 'ellipsis'}}>{ds.name}</span>
+                {loading && <LoadingOutlined style={{color: '#1677ff'}}/>}
+            </span>
+        ),
+    }
+}
+
+function dbNode(dsId: string, name: string): ObjNode {
+    return {
+        key: `ds:${dsId}/db:${name}`,
+        text: name,
+        meta: {kind: 'db', dsId, dbName: name},
+        title: (
+            <span>
+                <DatabaseOutlined style={{marginRight: 4, color: '#8c8c8c'}}/>
+                {name}
+            </span>
+        ),
+    }
+}
+
+function tableNode(dsId: string, dbName: string, t: TableInfo): ObjNode {
+    const isView = t.type === 'view'
+    const icon = isView
+        ? <EyeOutlined style={{marginRight: 4, color: '#8c8c8c'}}/>
+        : <TableOutlined style={{marginRight: 4, color: '#8c8c8c'}}/>
+    const label = <span>{icon}{t.name}</span>
+    return {
+        key: `ds:${dsId}/db:${dbName}/t:${t.name}`,
+        text: t.name,
+        meta: {kind: isView ? 'view' : 'table', dsId, dbName, tableName: t.name},
+        title: t.comment ? <Tooltip title={t.comment}>{label}</Tooltip> : label,
+    }
+}
+
+function columnNode(m: TableMeta, key: string, c: ColumnInfo): ObjNode {
+    return {
+        key: `${key}/c:${c.name}`,
+        text: c.name,
+        isLeaf: true,
+        meta: {kind: 'column', dsId: m.dsId, dbName: m.dbName, tableName: m.tableName},
+        title: (
+            <span style={{display: 'inline-flex', alignItems: 'center', gap: 6}}>
+                {c.key === 'PRI' && <Tag color="gold" style={{marginInlineEnd: 0}}>PK</Tag>}
+                <span>{c.name}</span>
+                <span style={{color: '#bfbfbf', fontSize: 12}}>{c.type}</span>
+            </span>
+        ),
+    }
+}
+
+// 只过滤已加载的节点；命中节点的整棵子树保留
+function filterNodes(nodes: ObjNode[], lower: string): ObjNode[] {
+    const out: ObjNode[] = []
+    for (const n of nodes) {
+        const kids = n.children ? filterNodes(n.children as ObjNode[], lower) : undefined
+        if (n.text.toLowerCase().includes(lower)) {
+            out.push(n)
+        } else if (kids && kids.length > 0) {
+            out.push({...n, children: kids})
+        }
+    }
+    return out
+}
+
+export default function ObjectTree({items, onCreate, onEdit, onDelete}: Props) {
+    const {message, modal} = AntApp.useApp()
+    const [childrenMap, setChildrenMap] = useState<Record<string, ObjNode[]>>({})
+    const [loadingMap, setLoadingMap] = useState<Record<string, boolean>>({})
+    const [expandedKeys, setExpandedKeys] = useState<string[]>([])
+    const [search, setSearch] = useState('')
+    const [menuState, setMenuState] = useState<{x: number; y: number; node: ObjNode} | null>(null)
+
+    function setLoading(key: string, v: boolean) {
+        setLoadingMap(prev => ({...prev, [key]: v}))
+    }
+
+    async function loadChildren(m: NodeMeta, key: string) {
+        if (m.kind === 'column') return
+        setLoading(key, true)
+        try {
+            let nodes: ObjNode[] = []
+            if (m.kind === 'ds') {
+                const dbs = await api.listDatabases(m.dsId)
+                nodes = dbs.map(name => dbNode(m.dsId, name))
+            } else if (m.kind === 'db') {
+                const tables = await api.listTables(m.dsId, m.dbName)
+                nodes = tables.map(t => tableNode(m.dsId, m.dbName, t))
+            } else {
+                const cols = await api.listColumns(m.dsId, m.dbName, m.tableName)
+                nodes = cols.map(c => columnNode(m, key, c))
+            }
+            setChildrenMap(prev => ({...prev, [key]: nodes}))
+            // SQLite 单库自动下钻到表一级，省一次点击
+            if (m.kind === 'ds' && nodes.length === 1
+                && items.find(ds => ds.id === m.dsId)?.type === 'sqlite') {
+                const childKey = String(nodes[0].key)
+                setExpandedKeys(prev => Array.from(new Set([...prev, key, childKey])))
+                void loadChildren(nodes[0].meta, childKey)
+            }
+        } catch (e) {
+            message.error(errMsg(e))
+        } finally {
+            setLoading(key, false)
+        }
+    }
+
+    function handleExpand(keys: Key[], info: {expanded: boolean; node: EventDataNode<ObjNode>}) {
+        setExpandedKeys(keys.map(String))
+        if (info.expanded) {
+            const node = info.node as unknown as ObjNode
+            const key = String(node.key)
+            if (node.meta.kind !== 'column' && childrenMap[key] === undefined) {
+                void loadChildren(node.meta, key)
+            }
+        }
+    }
+
+    function menuItemsFor(n: ObjNode): MenuProps['items'] {
+        const items: NonNullable<MenuProps['items']> = []
+        if (n.meta.kind === 'ds') {
+            items.push({key: 'edit', label: '编辑连接', icon: <EditOutlined/>})
+            items.push({key: 'delete', label: '删除连接', icon: <DeleteOutlined/>, danger: true})
+        }
+        if (n.meta.kind !== 'column') {
+            items.push({key: 'refresh', label: '刷新', icon: <ReloadOutlined/>})
+        }
+        return items
+    }
+
+    function handleMenuAction(action: string, n: ObjNode) {
+        setMenuState(null)
+        if (action === 'edit') {
+            const ds = items.find(d => d.id === n.meta.dsId)
+            if (ds) onEdit(ds)
+        } else if (action === 'delete') {
+            const ds = items.find(d => d.id === n.meta.dsId)
+            if (!ds) return
+            modal.confirm({
+                title: `删除数据源「${ds.name}」？`,
+                content: '仅删除本工具中的连接配置，不影响数据库本身',
+                okText: '删除',
+                okButtonProps: {danger: true},
+                cancelText: '取消',
+                onOk: () => onDelete(ds.id),
+            })
+        } else if (action === 'refresh') {
+            const key = String(n.key)
+            setExpandedKeys(prev => Array.from(new Set([...prev, key])))
+            void loadChildren(n.meta, key)
+        }
+    }
+
+    const treeData = useMemo(() => items.map(ds => {
+        const n = dsNode(ds, loadingMap[`ds:${ds.id}`] === true)
+        n.children = childrenMap[String(n.key)]
+        return n
+    }), [items, childrenMap, loadingMap])
+
+    const filtered = useMemo(
+        () => search ? filterNodes(treeData, search.trim().toLowerCase()) : treeData,
+        [treeData, search],
+    )
+
+    return (
+        <div>
+            <Button type="primary" block icon={<PlusOutlined/>} onClick={onCreate}>
+                新建数据源
+            </Button>
+            <Input
+                allowClear
+                style={{margin: '8px 0'}}
+                placeholder="过滤已加载的节点"
+                prefix={<SearchOutlined style={{color: '#bfbfbf'}}/>}
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+            />
+            {items.length === 0 ? (
+                <Empty style={{marginTop: 48}} description="暂无数据源"/>
+            ) : (
+                <Tree
+                    treeData={filtered}
+                    expandedKeys={expandedKeys}
+                    onExpand={handleExpand}
+                    onRightClick={({event, node}) => {
+                        const e = event as MouseEvent
+                        setMenuState({x: e.clientX, y: e.clientY, node: node as unknown as ObjNode})
+                    }}
+                    blockNode
+                />
+            )}
+            <Dropdown
+                open={menuState !== null}
+                trigger={[]}
+                menu={{
+                    items: menuState ? menuItemsFor(menuState.node) : [],
+                    onClick: ({key}) => {
+                        if (menuState) handleMenuAction(String(key), menuState.node)
+                    },
+                }}
+                overlayStyle={menuState
+                    ? {position: 'fixed', left: menuState.x, top: menuState.y, zIndex: 1000}
+                    : undefined}
+                onOpenChange={open => {
+                    if (!open) setMenuState(null)
+                }}
+            >
+                <div/>
+            </Dropdown>
+        </div>
+    )
+}
