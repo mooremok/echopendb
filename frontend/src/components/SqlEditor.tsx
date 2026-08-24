@@ -1,0 +1,107 @@
+import {useEffect, useRef} from 'react'
+import {Compartment, EditorState} from '@codemirror/state'
+import {EditorView, keymap} from '@codemirror/view'
+import {indentWithTab} from '@codemirror/commands'
+import {basicSetup} from 'codemirror'
+import {MySQL, SQLite, sql} from '@codemirror/lang-sql'
+import {Button, Typography} from 'antd'
+import {CaretRightOutlined} from '@ant-design/icons'
+
+interface Props {
+    value: string
+    onChange: (v: string) => void
+    mysql: boolean
+    running: boolean
+    onRun: (sqlText: string) => void
+}
+
+// CodeMirror 6 包装：方言随数据源类型切换；Ctrl+Enter / 按钮 执行选中（无选中则全部）。
+// 受控同步：updateListener + valueRef 判断，外部替换（右键模板）不会再触发 onChange。
+export default function SqlEditor({value, onChange, mysql, running, onRun}: Props) {
+    const hostRef = useRef<HTMLDivElement>(null)
+    const viewRef = useRef<EditorView | undefined>(undefined)
+    const langComp = useRef(new Compartment)
+    const valueRef = useRef(value)
+    const onRunRef = useRef(onRun)
+    const onChangeRef = useRef(onChange)
+    valueRef.current = value
+    onRunRef.current = onRun
+    onChangeRef.current = onChange
+
+    function selectedOrAll(v: EditorView): string {
+        const sel = v.state.selection.main
+        return sel.empty ? v.state.doc.toString() : v.state.sliceDoc(sel.from, sel.to)
+    }
+
+    useEffect(() => {
+        const view = new EditorView({
+            state: EditorState.create({
+                doc: valueRef.current,
+                extensions: [
+                    basicSetup,
+                    keymap.of([indentWithTab]),
+                    keymap.of([{
+                        key: 'Mod-Enter',
+                        preventDefault: true,
+                        run: v => {
+                            onRunRef.current(selectedOrAll(v))
+                            return true
+                        },
+                    }]),
+                    langComp.current.of(sql({dialect: mysql ? MySQL : SQLite})),
+                    EditorView.updateListener.of(u => {
+                        if (u.docChanged && u.state.doc.toString() !== valueRef.current) {
+                            onChangeRef.current(u.state.doc.toString())
+                        }
+                    }),
+                    EditorView.theme({
+                        '&': {height: '100%', fontSize: 13},
+                        '.cm-scroller': {overflow: 'auto'},
+                    }),
+                ],
+            }),
+            parent: hostRef.current!,
+        })
+        viewRef.current = view
+        return () => {
+            view.destroy()
+            viewRef.current = undefined
+        }
+        // 编辑器只创建一次，值/回调通过 ref 传递
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [])
+
+    // 外部值（右键模板）与编辑器不同步时整体替换
+    useEffect(() => {
+        const v = viewRef.current
+        if (v && value !== v.state.doc.toString()) {
+            v.dispatch({changes: {from: 0, to: v.state.doc.length, insert: value}})
+        }
+    }, [value])
+
+    // 数据源类型切换时换 SQL 方言
+    useEffect(() => {
+        viewRef.current?.dispatch({
+            effects: langComp.current.reconfigure(sql({dialect: mysql ? MySQL : SQLite})),
+        })
+    }, [mysql])
+
+    return (
+        <div style={{height: '100%', display: 'flex', flexDirection: 'column'}}>
+            <div style={{padding: '4px 8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center'}}>
+                <Typography.Text type="secondary" style={{fontSize: 12}}>
+                    Ctrl+Enter 执行选中语句，未选中则执行全部
+                </Typography.Text>
+                <Button type="primary" size="small" icon={<CaretRightOutlined/>}
+                        loading={running}
+                        onClick={() => {
+                            const v = viewRef.current
+                            if (v) onRunRef.current(selectedOrAll(v))
+                        }}>
+                    执行
+                </Button>
+            </div>
+            <div ref={hostRef} style={{flex: 1, minHeight: 0, border: '1px solid #f0f0f0'}}/>
+        </div>
+    )
+}

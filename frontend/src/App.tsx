@@ -1,10 +1,13 @@
-import {useCallback, useEffect, useState} from 'react'
+import {useCallback, useEffect, useRef, useState} from 'react'
 import type {PointerEvent as ReactPointerEvent} from 'react'
 import {Alert, Layout, Typography, App as AntApp} from 'antd'
 import {DatabaseOutlined, RobotOutlined} from '@ant-design/icons'
 import {api, DataSource, errMsg} from './api'
+import type {SQLKind} from './sqlTemplates'
 import ObjectTree from './components/ObjectTree'
 import DataSourceModal from './components/DataSourceModal'
+import Workbench from './components/Workbench'
+import type {WorkbenchHandle} from './components/Workbench'
 
 const {Sider, Content} = Layout
 
@@ -78,6 +81,12 @@ export default function App() {
         setModalOpen(true)
     }, [])
 
+    const workbenchRef = useRef<WorkbenchHandle>(null)
+    // 对象树右键「生成 SQL」→ 工作台切换目标并填入模板
+    const handleGenSQL = useCallback((t: { dsId: string; dbName: string; tableName: string }, kind: SQLKind) => {
+        workbenchRef.current?.applyTemplate(t.dsId, t.dbName, t.tableName, kind)
+    }, [])
+
     return (
         <Layout style={{height: '100vh'}}>
             <Sider width={siderWidth} theme="light"
@@ -96,15 +105,14 @@ export default function App() {
                             onCreate={handleCreate}
                             onEdit={handleEdit}
                             onDelete={handleDelete}
+                            onGenSQL={handleGenSQL}
                         />
                     </div>
                 </div>
                 <div className="sider-resizer" onPointerDown={startResize}/>
             </Sider>
-            <Content style={{overflow: 'auto', background: '#fff'}}>
-                <Typography.Text type="secondary" style={{padding: 16, display: 'block'}}>
-                    工作区（阶段 3 起实现：SQL 工作台、表管理）
-                </Typography.Text>
+            <Content style={{overflow: 'hidden', background: '#fff', padding: 8, minHeight: 0}}>
+                <Workbench ref={workbenchRef} dataSources={dataSources}/>
             </Content>
             <Sider width={320} theme="light" style={{borderLeft: '1px solid #f0f0f0', overflow: 'auto'}}>
                 <div style={{padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 8}}>

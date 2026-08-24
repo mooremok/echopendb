@@ -4,10 +4,11 @@ import {App as AntApp, Button, Dropdown, Empty, Input, Tag, Tooltip, Tree} from 
 import type {DataNode, EventDataNode} from 'antd/es/tree'
 import type {MenuProps} from 'antd'
 import {
-    DatabaseOutlined, DeleteOutlined, EditOutlined, EyeOutlined, LoadingOutlined,
+    CodeOutlined, DatabaseOutlined, DeleteOutlined, EditOutlined, EyeOutlined, LoadingOutlined,
     PlusOutlined, ReloadOutlined, SearchOutlined, TableOutlined,
 } from '@ant-design/icons'
 import {api, ColumnInfo, DataSource, errMsg, TableInfo, writeClientLog} from '../api'
+import type {SQLKind} from '../sqlTemplates'
 
 // 可辨识联合：按 kind 收窄后 dsId/dbName/tableName 必然存在，不需要兜底值
 type NodeMeta =
@@ -28,6 +29,7 @@ interface Props {
     onCreate: () => void
     onEdit: (ds: DataSource) => void
     onDelete: (id: string) => void
+    onGenSQL: (t: { dsId: string; dbName: string; tableName: string }, kind: SQLKind) => void
 }
 
 function dsNode(ds: DataSource, loading: boolean): ObjNode {
@@ -124,7 +126,7 @@ function attachChildren(n: ObjNode, childrenMap: Record<string, ObjNode[]>): Obj
 }
 
 // memo：拖拽侧栏宽度变化会重渲染 App，树本身与宽度无关，跳过整棵树的重渲染
-export default memo(function ObjectTree({items, onCreate, onEdit, onDelete}: Props) {
+export default memo(function ObjectTree({items, onCreate, onEdit, onDelete, onGenSQL}: Props) {
     const {message, modal} = AntApp.useApp()
     const [childrenMap, setChildrenMap] = useState<Record<string, ObjNode[]>>({})
     const [loadingMap, setLoadingMap] = useState<Record<string, boolean>>({})
@@ -178,11 +180,28 @@ export default memo(function ObjectTree({items, onCreate, onEdit, onDelete}: Pro
         }
     }
 
+    const genLabels: Record<SQLKind, string> = {
+        select: 'SELECT 查询',
+        insert: 'INSERT 插入',
+        update: 'UPDATE 更新',
+        delete: 'DELETE 删除',
+    }
+
     function menuItemsFor(n: ObjNode): MenuProps['items'] {
         const items: NonNullable<MenuProps['items']> = []
         if (n.meta.kind === 'ds') {
             items.push({key: 'edit', label: '编辑连接', icon: <EditOutlined/>})
             items.push({key: 'delete', label: '删除连接', icon: <DeleteOutlined/>, danger: true})
+        }
+        if (n.meta.kind === 'table' || n.meta.kind === 'view') {
+            // 视图只能 SELECT，其余模板对视图无意义
+            const kinds: SQLKind[] = n.meta.kind === 'view' ? ['select'] : ['select', 'insert', 'update', 'delete']
+            items.push({
+                key: 'gen',
+                label: '生成 SQL',
+                icon: <CodeOutlined/>,
+                children: kinds.map(k => ({key: `gen:${k}`, label: genLabels[k]})),
+            })
         }
         if (n.meta.kind !== 'column') {
             items.push({key: 'refresh', label: '刷新', icon: <ReloadOutlined/>})
@@ -192,6 +211,13 @@ export default memo(function ObjectTree({items, onCreate, onEdit, onDelete}: Pro
 
     function handleMenuAction(action: string, n: ObjNode) {
         setMenuState(null)
+        if (action.startsWith('gen:')) {
+            const m = n.meta
+            if (m.kind === 'table' || m.kind === 'view') {
+                onGenSQL(m, action.slice(4) as SQLKind)
+            }
+            return
+        }
         if (action === 'edit') {
             const ds = items.find(d => d.id === n.meta.dsId)
             if (ds) onEdit(ds)
