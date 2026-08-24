@@ -96,6 +96,9 @@ body.sidebar-resizing * {
    导航条之外的 body 拉满并裁剪（antd v6 DOM：body-holder > body > content，
    v5 的 content-holder/tabpane 类名已不存在） */
 .fill-tabs {height: 100%; display: flex; flex-direction: column;}
+/* 在纵向 flex 容器里与工具条等兄弟元素共存时，Tabs 要占「剩余」高度而不是 100%：
+   100% 会叠上工具条高度导致底部被裁掉（分页器被遮） */
+.fill-tabs-grow {height: auto; flex: 1; min-height: 0;}
 .fill-tabs > .ant-tabs-nav,
 .fill-tabs > div > .ant-tabs-nav {margin-bottom: 8px; flex: none;}
 .fill-tabs > .ant-tabs-body-holder,

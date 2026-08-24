@@ -94,7 +94,7 @@ export default function TableDetail({dsId, dbName, tableName, mysql, isView, vie
                 </Typography.Text>
             </Space>
             <Tabs
-                className="fill-tabs"
+                className="fill-tabs fill-tabs-grow"
                 activeKey={view}
                 onChange={onView}
                 size="small"
