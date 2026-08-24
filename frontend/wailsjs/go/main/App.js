@@ -33,3 +33,7 @@ export function SaveDataSource(arg1) {
 export function TestDataSource(arg1) {
   return window['go']['main']['App']['TestDataSource'](arg1);
 }
+
+export function WriteClientLog(arg1) {
+  return window['go']['main']['App']['WriteClientLog'](arg1);
+}

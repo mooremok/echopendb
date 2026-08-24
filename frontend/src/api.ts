@@ -7,6 +7,7 @@ import {
     PickSQLiteFile,
     SaveDataSource,
     TestDataSource,
+    WriteClientLog,
 } from '../wailsjs/go/main/App'
 import {datasource, meta} from '../wailsjs/go/models'
 
@@ -18,6 +19,16 @@ export {datasource, meta}
 // wails 桥接把 Go 错误拒绝为 Error 对象或字符串，统一取纯文本，避免「Error:」前缀
 export function errMsg(e: unknown): string {
     return e instanceof Error ? e.message : String(e)
+}
+
+// 前端日志落盘（%APPDATA%/echopendb/client.log）。
+// 浏览器直开时没有 wails 桥会抛错，这里捕获丢弃——日志写不进去时不能再抛，否则会递归。
+export async function writeClientLog(msg: string): Promise<void> {
+    try {
+        await WriteClientLog(msg)
+    } catch {
+        // 日志系统自身失败只能放弃
+    }
 }
 
 export const api = {

@@ -18,3 +18,5 @@ export function PickSQLiteFile():Promise<string>;
 export function SaveDataSource(arg1:datasource.DataSource):Promise<datasource.DataSource>;
 
 export function TestDataSource(arg1:datasource.DataSource):Promise<void>;
+
+export function WriteClientLog(arg1:string):Promise<void>;

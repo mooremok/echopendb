@@ -4,6 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -226,4 +229,19 @@ func (a *App) ListColumns(dsID, dbName, tableName string) ([]meta.ColumnInfo, er
 		return nil, err
 	}
 	return meta.ListColumns(conn, ds.Type, dbName, tableName)
+}
+
+// WriteClientLog 前端异常/错误落盘到配置目录 client.log，供用户端问题排查
+func (a *App) WriteClientLog(msg string) error {
+	dir, err := datasource.DefaultDir()
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "client.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = fmt.Fprintf(f, "%s %s\n", time.Now().Format("2006-01-02 15:04:05"), strings.ReplaceAll(msg, "\n", " | "))
+	return err
 }

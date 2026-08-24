@@ -7,7 +7,7 @@ import {
     DatabaseOutlined, DeleteOutlined, EditOutlined, EyeOutlined, LoadingOutlined,
     PlusOutlined, ReloadOutlined, SearchOutlined, TableOutlined,
 } from '@ant-design/icons'
-import {api, ColumnInfo, DataSource, errMsg, TableInfo} from '../api'
+import {api, ColumnInfo, DataSource, errMsg, TableInfo, writeClientLog} from '../api'
 
 // 可辨识联合：按 kind 收窄后 dsId/dbName/tableName 必然存在，不需要兜底值
 type NodeMeta =
@@ -109,6 +109,17 @@ function filterNodes(nodes: ObjNode[], lower: string): ObjNode[] {
     return out
 }
 
+// 递归挂载子节点：childrenMap 里每一层的子节点都要接到树上，
+// 只挂根层的话第二层起永远显示不出内容
+function attachChildren(n: ObjNode, childrenMap: Record<string, ObjNode[]>): ObjNode {
+    const kids = childrenMap[String(n.key)]
+    const out: ObjNode = {...n}
+    if (kids) {
+        out.children = kids.map(k => attachChildren(k, childrenMap))
+    }
+    return out
+}
+
 export default function ObjectTree({items, onCreate, onEdit, onDelete}: Props) {
     const {message, modal} = AntApp.useApp()
     const [childrenMap, setChildrenMap] = useState<Record<string, ObjNode[]>>({})
@@ -146,6 +157,7 @@ export default function ObjectTree({items, onCreate, onEdit, onDelete}: Props) {
             }
         } catch (e) {
             message.error(errMsg(e))
+            void writeClientLog(`对象树加载失败 [${key}] ${errMsg(e)}`)
         } finally {
             setLoading(key, false)
         }
@@ -197,11 +209,9 @@ export default function ObjectTree({items, onCreate, onEdit, onDelete}: Props) {
         }
     }
 
-    const treeData = useMemo(() => items.map(ds => {
-        const n = dsNode(ds, loadingMap[`ds:${ds.id}`] === true)
-        n.children = childrenMap[String(n.key)]
-        return n
-    }), [items, childrenMap, loadingMap])
+    const treeData = useMemo(() => items.map(ds =>
+        attachChildren(dsNode(ds, loadingMap[`ds:${ds.id}`] === true), childrenMap),
+    ), [items, childrenMap, loadingMap])
 
     const filtered = useMemo(
         () => search ? filterNodes(treeData, search.trim().toLowerCase()) : treeData,
