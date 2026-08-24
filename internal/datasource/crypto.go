@@ -14,7 +14,7 @@ import (
 
 // loadOrCreateKey 读取目录下的 secret.key（32 字节 AES 密钥），不存在则生成。
 // 密钥文件删除后已保存的密码将无法解密，只能重新录入。
-func loadOrCreateKey(dir string) ([]byte, error) {
+func LoadOrCreateKey(dir string) ([]byte, error) {
 	p := filepath.Join(dir, "secret.key")
 	b, err := os.ReadFile(p)
 	if errors.Is(err, os.ErrNotExist) {
@@ -37,7 +37,7 @@ func loadOrCreateKey(dir string) ([]byte, error) {
 }
 
 // encrypt AES-256-GCM 加密，返回 base64(nonce + 密文)
-func encrypt(key, plaintext []byte) (string, error) {
+func Encrypt(key, plaintext []byte) (string, error) {
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return "", err
@@ -54,7 +54,7 @@ func encrypt(key, plaintext []byte) (string, error) {
 }
 
 // decrypt 解密 encrypt 的输出
-func decrypt(key []byte, s string) ([]byte, error) {
+func Decrypt(key []byte, s string) ([]byte, error) {
 	raw, err := base64.StdEncoding.DecodeString(s)
 	if err != nil {
 		return nil, err

@@ -57,3 +57,57 @@ body.sidebar-resizing * {
 .fill-tabs > .ant-tabs-nav {margin-bottom: 8px; flex: none;}
 .fill-tabs .ant-tabs-content-holder {flex: 1; min-height: 0; overflow: hidden;}
 .fill-tabs .ant-tabs-content, .fill-tabs .ant-tabs-tabpane {height: 100%;}
+
+/* ---- AI 面板 ---- */
+.ai-bubble-user {
+    background: #e6f4ff;
+    border-radius: 8px;
+    padding: 6px 10px;
+    max-width: 100%;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+.ai-md { font-size: 13px; line-height: 1.65; word-break: break-word; }
+.ai-md > :first-child { margin-top: 0; }
+.ai-md > :last-child { margin-bottom: 0; }
+.ai-md p { margin: 6px 0; }
+.ai-md h1, .ai-md h2, .ai-md h3, .ai-md h4 { margin: 10px 0 6px; font-size: 14px; }
+.ai-md ul, .ai-md ol { margin: 6px 0; padding-left: 20px; }
+.ai-md blockquote { margin: 6px 0; padding: 2px 10px; border-left: 3px solid #d9d9d9; color: #595959; }
+.ai-md table { border-collapse: collapse; margin: 8px 0; max-width: 100%; display: block; overflow-x: auto; }
+.ai-md th, .ai-md td { border: 1px solid #e5e5e5; padding: 4px 8px; font-size: 12px; }
+.ai-md th { background: #fafafa; }
+.ai-md :not(pre) > code {
+    background: #f5f5f5;
+    border-radius: 4px;
+    padding: 1px 5px;
+    font-size: 12px;
+    font-family: Consolas, Menlo, monospace;
+}
+.ai-pre { position: relative; margin: 8px 0; }
+.ai-pre pre {
+    background: #f6f8fa;
+    border: 1px solid #e5e5e5;
+    border-radius: 6px;
+    padding: 10px 12px;
+    overflow-x: auto;
+    font-size: 12px;
+    font-family: Consolas, Menlo, monospace;
+    margin: 0;
+}
+.ai-copy {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    border: 1px solid #d9d9d9;
+    background: #fff;
+    border-radius: 4px;
+    font-size: 12px;
+    padding: 1px 8px;
+    cursor: pointer;
+    opacity: 0;
+}
+.ai-pre:hover .ai-copy { opacity: 1; }
+.ai-reasoning { border: 1px dashed #d9d9d9; border-radius: 6px; padding: 4px 10px; margin: 6px 0; }
+.ai-reasoning summary { cursor: pointer; color: #8c8c8c; font-size: 12px; user-select: none; }
+.ai-reasoning-body { color: #8c8c8c; font-size: 12px; white-space: pre-wrap; margin: 6px 0 2px; }

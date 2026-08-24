@@ -1,21 +1,29 @@
 import {
+    AiChat,
+    AiStop,
     BuildDataChanges,
     BuildDbUser,
     BuildTableDDL,
     DeleteDataSource,
+    DeleteSkill,
     ExecuteSQL,
+    GetAiSettings,
+    GetTableDDL,
     GetTableInfo,
     ListCollations,
     ListColumns,
     ListDataSources,
     ListDatabases,
+    ListSkills,
     ListTables,
     PickSQLiteFile,
+    SaveAiSettings,
     SaveDataSource,
+    SaveSkill,
     TestDataSource,
     WriteClientLog,
 } from '../wailsjs/go/main/App'
-import {datasource, ddl, meta, sqlrun} from '../wailsjs/go/models'
+import {ai, datasource, ddl, meta, sqlrun} from '../wailsjs/go/models'
 
 export type DataSource = datasource.DataSource
 export type TableInfo = meta.TableInfo
@@ -24,7 +32,12 @@ export type IndexInfo = meta.IndexInfo
 export type TableDetail = meta.TableDetail
 export type CollationInfo = meta.CollationInfo
 export type StmtResult = sqlrun.StmtResult
-export {datasource, meta, ddl}
+export const AiSettings = ai.Settings
+export type AiSettings = ai.Settings
+export const AiSkill = ai.Skill
+export type AiSkill = ai.Skill
+export {datasource, meta, ddl, ai}
+export {EventsOn} from '../wailsjs/runtime'
 
 // wails 桥接把 Go 错误拒绝为 Error 对象或字符串，统一取纯文本，避免「Error:」前缀
 export function errMsg(e: unknown): string {
@@ -56,4 +69,12 @@ export const api = {
     buildDataChanges: BuildDataChanges,
     buildDbUser: BuildDbUser,
     listCollations: ListCollations,
+    getAiSettings: GetAiSettings,
+    saveAiSettings: SaveAiSettings,
+    listSkills: ListSkills,
+    saveSkill: SaveSkill,
+    deleteSkill: DeleteSkill,
+    getTableDDL: GetTableDDL,
+    aiChat: AiChat,
+    aiStop: AiStop,
 }

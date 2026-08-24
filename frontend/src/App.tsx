@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react'
 import type {PointerEvent as ReactPointerEvent} from 'react'
 import {Alert, Input, Layout, Modal, Space, Tabs, Typography, App as AntApp} from 'antd'
-import {DatabaseOutlined, RobotOutlined} from '@ant-design/icons'
+import {DatabaseOutlined} from '@ant-design/icons'
 import {api, DataSource, errMsg} from './api'
 import type {SQLKind} from './sqlTemplates'
 import {quoteIdent} from './sqlTemplates'
@@ -13,6 +13,8 @@ import type {WorkbenchHandle} from './components/Workbench'
 import TableDetail from './components/TableDetail'
 import TableDesigner from './components/TableDesigner'
 import DbUserForm from './components/DbUserForm'
+import AiPanel from './components/AiPanel'
+import type {AiTarget} from './components/AiPanel'
 
 const {Sider, Content} = Layout
 
@@ -41,6 +43,8 @@ export default function App() {
     const [renameTarget, setRenameTarget] = useState<TableTarget | null>(null)
     const [renameValue, setRenameValue] = useState('')
     const [dbUserDs, setDbUserDs] = useState<string | null>(null)
+    // SQL 工作台当前执行目标（AI 面板上下文用：活跃页签不是表页签时退回这里）
+    const [wbTarget, setWbTarget] = useState<{dsId: string, dbName: string} | null>(null)
     const dbUserTarget = dbUserDs ? dataSources.find(d => d.id === dbUserDs) : undefined
 
     // 拖拽调宽用「指示线 + 松手提交」：拖动期间只移动一条 transform 定位的竖线（零布局开销，
@@ -230,6 +234,19 @@ export default function App() {
 
     const createMysql = createTarget ? mysqlOf(createTarget.dsId) : false
 
+    // AI 面板上下文跟随活跃页签：表页签带表名，SQL 工作台退回其执行目标
+    const activeTableTab = activeTab.startsWith('t:') ? tableTabs.find(x => x.key === activeTab) : undefined
+    const aiTarget: AiTarget | null = activeTableTab
+        ? {
+            dsId: activeTableTab.dsId,
+            dbName: activeTableTab.dbName,
+            tableName: activeTableTab.tableName,
+            mysql: mysqlOf(activeTableTab.dsId),
+        }
+        : wbTarget
+            ? {...wbTarget, tableName: null, mysql: mysqlOf(wbTarget.dsId)}
+            : null
+
     return (
         <Layout style={{height: '100vh'}}>
             <Sider width={siderWidth} theme="light"
@@ -279,7 +296,7 @@ export default function App() {
                             key: 'sql',
                             label: 'SQL 工作台',
                             closable: false,
-                            children: <Workbench ref={workbenchRef} dataSources={dataSources}/>,
+                            children: <Workbench ref={workbenchRef} dataSources={dataSources} onTargetChange={setWbTarget}/>,
                         },
                         ...tableTabs.map(t => ({
                             key: t.key,
@@ -301,14 +318,8 @@ export default function App() {
                     ]}
                 />
             </Content>
-            <Sider width={320} theme="light" style={{borderLeft: '1px solid #f0f0f0', overflow: 'auto'}}>
-                <div style={{padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 8}}>
-                    <RobotOutlined style={{color: '#1677ff'}}/>
-                    <Typography.Text strong>AI 助手</Typography.Text>
-                </div>
-                <Typography.Text type="secondary" style={{padding: '0 16px'}}>
-                    AI 面板（阶段 6 实现）
-                </Typography.Text>
+            <Sider width={320} theme="light" style={{borderLeft: '1px solid #f0f0f0', overflow: 'hidden'}}>
+                <AiPanel target={aiTarget}/>
             </Sider>
             <DataSourceModal
                 open={modalOpen}

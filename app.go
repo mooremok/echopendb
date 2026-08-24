@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"echopendb/internal/ai"
 	"echopendb/internal/datasource"
 	"echopendb/internal/ddl"
 	"echopendb/internal/meta"
@@ -22,15 +23,18 @@ import (
 
 // App struct
 type App struct {
-	ctx   context.Context
-	store *datasource.Store
-	mu    sync.Mutex
-	conns map[string]*sql.DB // "dsID\x00库名" → 连接（库名空 = 无默认库的元数据连接）
+	ctx       context.Context
+	store     *datasource.Store
+	mu        sync.Mutex
+	conns     map[string]*sql.DB // "dsID\x00库名" → 连接（库名空 = 无默认库的元数据连接）
+	aiStore   *ai.Store
+	aiMu      sync.Mutex
+	aiCancels map[string]context.CancelFunc // 进行中的 AI 流式对话，cid → 取消函数
 }
 
 // NewApp creates a new App application struct
 func NewApp() *App {
-	return &App{conns: make(map[string]*sql.DB)}
+	return &App{conns: make(map[string]*sql.DB), aiCancels: make(map[string]context.CancelFunc)}
 }
 
 // startup is called when the app starts. The context is saved
@@ -305,6 +309,150 @@ func (a *App) ExecuteSQL(dsID, dbName, sqlText string) ([]sqlrun.StmtResult, err
 		return nil, err
 	}
 	return sqlrun.Run(conn, sqlText), nil
+}
+
+// ---- AI 助手 ----
+
+// ensureAiStore 懒初始化 AI 配置存储（与数据源配置同目录同密钥）
+func (a *App) ensureAiStore() (*ai.Store, error) {
+	if a.aiStore != nil {
+		return a.aiStore, nil
+	}
+	dir, err := datasource.DefaultDir()
+	if err != nil {
+		return nil, err
+	}
+	st, err := ai.NewStore(dir)
+	if err != nil {
+		return nil, err
+	}
+	a.aiStore = st
+	return st, nil
+}
+
+// GetAiSettings AI 设置（不含明文 Key，HasKey 只表示是否已配置）
+func (a *App) GetAiSettings() (ai.Settings, error) {
+	st, err := a.ensureAiStore()
+	if err != nil {
+		return ai.Settings{}, err
+	}
+	s, _, err := st.Settings()
+	return s, err
+}
+
+// SaveAiSettings 保存 AI 设置；apiKey 留空表示沿用已保存的 Key
+func (a *App) SaveAiSettings(s ai.Settings, apiKey string) error {
+	st, err := a.ensureAiStore()
+	if err != nil {
+		return err
+	}
+	if s.Provider != "deepseek" {
+		return errors.New("当前仅支持 DeepSeek 供应商")
+	}
+	if strings.TrimSpace(s.Model) == "" {
+		return errors.New("模型名不能为空")
+	}
+	return st.SaveSettings(s.Provider, strings.TrimSpace(s.Model), s.Thinking, strings.TrimSpace(apiKey))
+}
+
+// ListSkills 全部技能（对话时由前端注入系统提示）
+func (a *App) ListSkills() ([]ai.Skill, error) {
+	st, err := a.ensureAiStore()
+	if err != nil {
+		return nil, err
+	}
+	return st.Skills()
+}
+
+// SaveSkill 新增或更新技能（ID 空为新增）
+func (a *App) SaveSkill(sk ai.Skill) (ai.Skill, error) {
+	st, err := a.ensureAiStore()
+	if err != nil {
+		return sk, err
+	}
+	if strings.TrimSpace(sk.Name) == "" || strings.TrimSpace(sk.Content) == "" {
+		return sk, errors.New("技能名称和内容不能为空")
+	}
+	sk.Name = strings.TrimSpace(sk.Name)
+	sk.Content = strings.TrimSpace(sk.Content)
+	err = st.SaveSkill(&sk)
+	return sk, err
+}
+
+// DeleteSkill 删除技能
+func (a *App) DeleteSkill(id string) error {
+	st, err := a.ensureAiStore()
+	if err != nil {
+		return err
+	}
+	return st.DeleteSkill(id)
+}
+
+// GetTableDDL 单表建表语句，AI 上下文注入用
+func (a *App) GetTableDDL(dsID, dbName, tableName string) (string, error) {
+	conn, ds, err := a.getConn(dsID, "")
+	if err != nil {
+		return "", err
+	}
+	return meta.TableDDL(conn, ds.Type, dbName, tableName)
+}
+
+// AiChat 发起一轮流式对话（阻塞到流结束）。每个增量通过 ai:chunk 事件推送：
+// {cid, reasoning?, delta?, done, error?}。请求失败也以 done+error 事件收尾，
+// 本方法只在配置缺失这类前置错误上返回 error。
+func (a *App) AiChat(cid string, messages []ai.Message) error {
+	st, err := a.ensureAiStore()
+	if err != nil {
+		return err
+	}
+	settings, key, err := st.Settings()
+	if err != nil {
+		return err
+	}
+	if !settings.HasKey {
+		return errors.New("未配置 API Key，请先在 AI 设置里填写")
+	}
+	if settings.Model == "" {
+		return errors.New("未配置模型，请先在 AI 设置里选择")
+	}
+	if cid == "" {
+		return errors.New("会话 id 不能为空")
+	}
+
+	ctx, cancel := context.WithCancel(a.ctx)
+	a.aiMu.Lock()
+	a.aiCancels[cid] = cancel
+	a.aiMu.Unlock()
+	defer func() {
+		a.aiMu.Lock()
+		delete(a.aiCancels, cid)
+		a.aiMu.Unlock()
+		cancel()
+	}()
+
+	err = ai.StreamChat(ctx, key, settings.Model, settings.Thinking, messages, func(ch ai.Chunk) {
+		ch.CID = cid
+		runtime.EventsEmit(a.ctx, "ai:chunk", ch)
+	})
+	if err != nil && ctx.Err() != nil {
+		err = nil // 用户主动停止
+	}
+	final := ai.Chunk{CID: cid, Done: true}
+	if err != nil {
+		final.Error = err.Error()
+	}
+	runtime.EventsEmit(a.ctx, "ai:chunk", final)
+	return nil
+}
+
+// AiStop 中止一轮进行中的流式对话
+func (a *App) AiStop(cid string) {
+	a.aiMu.Lock()
+	cancel := a.aiCancels[cid]
+	a.aiMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 }
 
 // WriteClientLog 前端异常/错误落盘到配置目录 client.log，供用户端问题排查

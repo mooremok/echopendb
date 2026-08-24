@@ -51,7 +51,7 @@ func NewStore(dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("创建配置目录失败: %w", err)
 	}
-	key, err := loadOrCreateKey(dir)
+	key, err := LoadOrCreateKey(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +100,7 @@ func toDisk(ds *DataSource, key []byte) (diskRecord, error) {
 		CreatedAt: ds.CreatedAt, UpdatedAt: ds.UpdatedAt,
 	}
 	if ds.Password != "" {
-		enc, err := encrypt(key, []byte(ds.Password))
+		enc, err := Encrypt(key, []byte(ds.Password))
 		if err != nil {
 			return diskRecord{}, fmt.Errorf("加密密码失败: %w", err)
 		}
@@ -118,7 +118,7 @@ func fromDisk(rec diskRecord, key []byte) (DataSource, error) {
 		CreatedAt:   rec.CreatedAt, UpdatedAt: rec.UpdatedAt,
 	}
 	if rec.PasswordEnc != "" {
-		plain, err := decrypt(key, rec.PasswordEnc)
+		plain, err := Decrypt(key, rec.PasswordEnc)
 		if err != nil {
 			return DataSource{}, fmt.Errorf("解密数据源 %s 的密码失败: %w", rec.Name, err)
 		}

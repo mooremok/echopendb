@@ -11,6 +11,8 @@ export interface WorkbenchHandle {
 
 interface Props {
     dataSources: DataSource[]
+    // 执行目标变化上报（AI 面板取当前上下文用）
+    onTargetChange?: (t: {dsId: string, dbName: string} | null) => void
 }
 
 interface Target {
@@ -19,7 +21,7 @@ interface Target {
 }
 
 // 中部 SQL 工作台：上方编辑器，下方结果多页签（每条语句一个页签）
-const Workbench = forwardRef<WorkbenchHandle, Props>(function Workbench({dataSources}, ref) {
+const Workbench = forwardRef<WorkbenchHandle, Props>(function Workbench({dataSources, onTargetChange}, ref) {
     const {message} = AntApp.useApp()
     const [target, setTarget] = useState<Target | null>(null)
     const [dbOptions, setDbOptions] = useState<string[]>([])
@@ -30,6 +32,10 @@ const Workbench = forwardRef<WorkbenchHandle, Props>(function Workbench({dataSou
 
     const ds = target ? dataSources.find(d => d.id === target.dsId) : undefined
     const mysql = ds?.type === 'mysql'
+
+    useEffect(() => {
+        onTargetChange?.(target ?? null)
+    }, [target, onTargetChange])
 
     // 默认选第一个数据源；所选数据源被删则重置
     useEffect(() => {
