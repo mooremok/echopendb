@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -267,6 +268,23 @@ func (a *App) GetTableInfo(dsID, dbName, tableName string) (meta.TableDetail, er
 // BuildTableDDL 可视化建表/改表设计器：按方言生成 DDL（只生成不执行）
 func (a *App) BuildTableDDL(req ddl.Request) (string, error) {
 	return ddl.Build(req)
+}
+
+// BuildDbUser 一键建库/建用户/授权表单：按表单生成 SQL（只生成不执行）
+func (a *App) BuildDbUser(req ddl.DbUserRequest) (string, error) {
+	return ddl.BuildDbUser(req)
+}
+
+// ListCollations MySQL 建库表单的字符集/排序规则列表
+func (a *App) ListCollations(dsID string) ([]meta.CollationInfo, error) {
+	conn, ds, err := a.getConn(dsID, "")
+	if err != nil {
+		return nil, err
+	}
+	if ds.Type != datasource.TypeMySQL {
+		return nil, errors.New("仅 MySQL 支持建库与用户管理")
+	}
+	return meta.ListCollations(conn)
 }
 
 // ExecuteSQL 在指定数据源/库上执行 SQL：多条按分号拆分逐条执行，

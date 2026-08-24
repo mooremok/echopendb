@@ -12,6 +12,7 @@ import Workbench from './components/Workbench'
 import type {WorkbenchHandle} from './components/Workbench'
 import TableDetail from './components/TableDetail'
 import TableDesigner from './components/TableDesigner'
+import DbUserForm from './components/DbUserForm'
 
 const {Sider, Content} = Layout
 
@@ -39,6 +40,8 @@ export default function App() {
     const [createTarget, setCreateTarget] = useState<{ dsId: string; dbName: string } | null>(null)
     const [renameTarget, setRenameTarget] = useState<TableTarget | null>(null)
     const [renameValue, setRenameValue] = useState('')
+    const [dbUserDs, setDbUserDs] = useState<string | null>(null)
+    const dbUserTarget = dbUserDs ? dataSources.find(d => d.id === dbUserDs) : undefined
 
     // 拖拽调宽用「指示线 + 松手提交」：拖动期间只移动一条 transform 定位的竖线（零布局开销，
     // 树/编辑器/结果表这些重 DOM 完全不动），松手才一次性改宽度、单次重排。
@@ -251,6 +254,7 @@ export default function App() {
                             onRenameTable={handleRenameTable}
                             onTruncateTable={handleTruncateTable}
                             onDropTable={handleDropTable}
+                            onCreateDbUser={setDbUserDs}
                             ref={treeRef}
                         />
                     </div>
@@ -315,6 +319,16 @@ export default function App() {
                     await load()
                 }}
             />
+            {dbUserTarget !== undefined && (
+                <DbUserForm
+                    ds={dbUserTarget}
+                    onCancel={() => setDbUserDs(null)}
+                    onCreated={dsId => {
+                        setDbUserDs(null)
+                        treeRef.current?.refreshDs(dsId)
+                    }}
+                />
+            )}
             <TableDesigner
                 open={createTarget !== null}
                 mysql={createMysql}

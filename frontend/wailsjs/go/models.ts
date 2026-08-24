@@ -125,6 +125,34 @@ export namespace ddl {
 		    return a;
 		}
 	}
+	export class DbUserRequest {
+	    database: string;
+	    charset: string;
+	    collation: string;
+	    user: string;
+	    host: string;
+	    password: string;
+	    privMode: string;
+	    customPrivs: string[];
+	    table: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DbUserRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.database = source["database"];
+	        this.charset = source["charset"];
+	        this.collation = source["collation"];
+	        this.user = source["user"];
+	        this.host = source["host"];
+	        this.password = source["password"];
+	        this.privMode = source["privMode"];
+	        this.customPrivs = source["customPrivs"];
+	        this.table = source["table"];
+	    }
+	}
 	
 	export class Request {
 	    alter: boolean;
@@ -171,6 +199,22 @@ export namespace ddl {
 
 export namespace meta {
 	
+	export class CollationInfo {
+	    name: string;
+	    charset: string;
+	    default: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new CollationInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.charset = source["charset"];
+	        this.default = source["default"];
+	    }
+	}
 	export class ColumnInfo {
 	    name: string;
 	    type: string;

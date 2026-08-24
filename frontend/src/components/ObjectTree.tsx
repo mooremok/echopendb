@@ -26,9 +26,10 @@ export interface TableTarget {
     tableName: string
 }
 
-// 供外部（表设计器保存后）刷新某个库下的表列表与列缓存
+// 供外部刷新：refreshDb 刷新某个库的表列表与列缓存；refreshDs 刷新连接下的库列表（建库后用）
 export interface TreeHandle {
     refreshDb: (dsId: string, dbName: string) => void
+    refreshDs: (dsId: string) => void
 }
 
 interface ObjNode extends DataNode {
@@ -47,6 +48,7 @@ interface Props {
     onRenameTable: (t: TableTarget) => void
     onTruncateTable: (t: TableTarget) => void
     onDropTable: (t: TableTarget, isView: boolean) => void
+    onCreateDbUser: (dsId: string) => void
 }
 
 function dsNode(ds: DataSource, loading: boolean): ObjNode {
@@ -144,7 +146,7 @@ function attachChildren(n: ObjNode, childrenMap: Record<string, ObjNode[]>): Obj
 
 // memo：拖拽侧栏宽度变化会重渲染 App，树本身与宽度无关，跳过整棵树的重渲染
 const ObjectTree = memo(forwardRef<TreeHandle, Props>(function ObjectTree(
-    {items, onCreate, onEdit, onDelete, onGenSQL, onOpenTable, onCreateTable, onRenameTable, onTruncateTable, onDropTable},
+    {items, onCreate, onEdit, onDelete, onGenSQL, onOpenTable, onCreateTable, onRenameTable, onTruncateTable, onDropTable, onCreateDbUser},
     ref,
 ) {
     const {message, modal} = AntApp.useApp()
@@ -171,6 +173,19 @@ const ObjectTree = memo(forwardRef<TreeHandle, Props>(function ObjectTree(
                 return next
             })
             void loadChildren({kind: 'db', dsId, dbName}, key)
+        },
+        // 外部触发刷新连接：重新加载库列表，并作废全部库的表/列缓存（可能建了新库）
+        refreshDs(dsId: string) {
+            const key = `ds:${dsId}`
+            setExpandedKeys(prev => Array.from(new Set([...prev, key])))
+            setChildrenMap(prev => {
+                const next: Record<string, ObjNode[]> = {}
+                for (const k of Object.keys(prev)) {
+                    if (!k.startsWith(`${key}/db:`)) next[k] = prev[k]
+                }
+                return next
+            })
+            void loadChildren({kind: 'ds', dsId}, key)
         },
     }), [])
 
@@ -224,38 +239,42 @@ const ObjectTree = memo(forwardRef<TreeHandle, Props>(function ObjectTree(
     }
 
     function menuItemsFor(n: ObjNode): MenuProps['items'] {
-        const items: NonNullable<MenuProps['items']> = []
+        const menu: NonNullable<MenuProps['items']> = []
         if (n.meta.kind === 'ds') {
-            items.push({key: 'edit', label: '编辑连接', icon: <EditOutlined/>})
-            items.push({key: 'delete', label: '删除连接', icon: <DeleteOutlined/>, danger: true})
+            // 建库/建用户/授权是 MySQL 概念，SQLite 连接不显示该入口
+            if (items.find(d => d.id === n.meta.dsId)?.type === 'mysql') {
+                menu.push({key: 'newdbuser', label: '新建库与用户…', icon: <PlusOutlined/>})
+            }
+            menu.push({key: 'edit', label: '编辑连接', icon: <EditOutlined/>})
+            menu.push({key: 'delete', label: '删除连接', icon: <DeleteOutlined/>, danger: true})
         }
         if (n.meta.kind === 'db') {
-            items.push({key: 'newtable', label: '新建表', icon: <PlusOutlined/>})
+            menu.push({key: 'newtable', label: '新建表', icon: <PlusOutlined/>})
         }
         if (n.meta.kind === 'table' || n.meta.kind === 'view') {
             const isView = n.meta.kind === 'view'
-            items.push({key: 'open', label: isView ? '打开视图' : '打开表', icon: <FolderOpenOutlined/>})
+            menu.push({key: 'open', label: isView ? '打开视图' : '打开表', icon: <FolderOpenOutlined/>})
             if (!isView) {
-                items.push({key: 'design', label: '设计表', icon: <ProfileOutlined/>})
+                menu.push({key: 'design', label: '设计表', icon: <ProfileOutlined/>})
             }
             // 视图只能 SELECT，其余模板对视图无意义
             const kinds: SQLKind[] = isView ? ['select'] : ['select', 'insert', 'update', 'delete']
-            items.push({
+            menu.push({
                 key: 'gen',
                 label: '生成 SQL',
                 icon: <CodeOutlined/>,
                 children: kinds.map(k => ({key: `gen:${k}`, label: genLabels[k]})),
             })
             if (!isView) {
-                items.push({key: 'rename', label: '重命名', icon: <EditOutlined/>})
-                items.push({key: 'truncate', label: '清空数据', icon: <ClearOutlined/>})
+                menu.push({key: 'rename', label: '重命名', icon: <EditOutlined/>})
+                menu.push({key: 'truncate', label: '清空数据', icon: <ClearOutlined/>})
             }
-            items.push({key: 'drop', label: isView ? '删除视图' : '删除表', icon: <DeleteOutlined/>, danger: true})
+            menu.push({key: 'drop', label: isView ? '删除视图' : '删除表', icon: <DeleteOutlined/>, danger: true})
         }
         if (n.meta.kind !== 'column') {
-            items.push({key: 'refresh', label: '刷新', icon: <ReloadOutlined/>})
+            menu.push({key: 'refresh', label: '刷新', icon: <ReloadOutlined/>})
         }
-        return items
+        return menu
     }
 
     function handleMenuAction(action: string, n: ObjNode) {
@@ -295,6 +314,9 @@ const ObjectTree = memo(forwardRef<TreeHandle, Props>(function ObjectTree(
             }
             case 'newtable':
                 if (m.kind === 'db') onCreateTable(m)
+                break
+            case 'newdbuser':
+                if (m.kind === 'ds') onCreateDbUser(m.dsId)
                 break
             case 'open':
                 if (m.kind === 'table' || m.kind === 'view') onOpenTable(m, m.kind === 'view', 'data')

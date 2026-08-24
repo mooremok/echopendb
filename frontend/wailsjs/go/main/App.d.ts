@@ -5,6 +5,8 @@ import {sqlrun} from '../models';
 import {meta} from '../models';
 import {datasource} from '../models';
 
+export function BuildDbUser(arg1:ddl.DbUserRequest):Promise<string>;
+
 export function BuildTableDDL(arg1:ddl.Request):Promise<string>;
 
 export function DeleteDataSource(arg1:string):Promise<void>;
@@ -12,6 +14,8 @@ export function DeleteDataSource(arg1:string):Promise<void>;
 export function ExecuteSQL(arg1:string,arg2:string,arg3:string):Promise<Array<sqlrun.StmtResult>>;
 
 export function GetTableInfo(arg1:string,arg2:string,arg3:string):Promise<meta.TableDetail>;
+
+export function ListCollations(arg1:string):Promise<Array<meta.CollationInfo>>;
 
 export function ListColumns(arg1:string,arg2:string,arg3:string):Promise<Array<meta.ColumnInfo>>;
 

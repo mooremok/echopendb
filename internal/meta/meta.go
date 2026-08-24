@@ -307,3 +307,32 @@ func TableDDL(db *sql.DB, dsType datasource.Type, schema, table string) (string,
 func quoteMySQL(name string) string {
 	return "`" + strings.ReplaceAll(name, "`", "``") + "`"
 }
+
+// CollationInfo 排序规则（MySQL information_schema.COLLATIONS）
+type CollationInfo struct {
+	Name    string `json:"name"`
+	Charset string `json:"charset"`
+	Default bool   `json:"default"` // 是否为该字符集的默认排序规则
+}
+
+// ListCollations 全部排序规则，按字符集、名称排序；建库表单据此选字符集/排序规则
+func ListCollations(db *sql.DB) ([]CollationInfo, error) {
+	rows, err := db.Query(`SELECT COLLATION_NAME, CHARACTER_SET_NAME, IS_DEFAULT
+		FROM information_schema.COLLATIONS
+		ORDER BY CHARACTER_SET_NAME, COLLATION_NAME`)
+	if err != nil {
+		return nil, fmt.Errorf("查询排序规则失败: %w", err)
+	}
+	defer rows.Close()
+	var out []CollationInfo
+	for rows.Next() {
+		var c CollationInfo
+		var isDefault string
+		if err := rows.Scan(&c.Name, &c.Charset, &isDefault); err != nil {
+			return nil, fmt.Errorf("读取排序规则失败: %w", err)
+		}
+		c.Default = isDefault == "Yes"
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}

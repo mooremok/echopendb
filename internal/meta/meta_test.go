@@ -224,6 +224,24 @@ func TestMySQLMeta(t *testing.T) {
 	if !strings.Contains(ddl, "CREATE TABLE `_meta_check`") || !strings.Contains(ddl, "idx_nm") {
 		t.Fatalf("建表 DDL 不符: %s", ddl)
 	}
+
+	colls, err := ListCollations(db)
+	if err != nil {
+		t.Fatalf("ListCollations: %v", err)
+	}
+	utf8mb4Default := ""
+	for _, c := range colls {
+		if c.Charset == "utf8mb4" && c.Name == "utf8mb4_0900_ai_ci" {
+			// MySQL 8 的 utf8mb4 默认排序规则，且必须带默认标记
+			if !c.Default {
+				t.Fatalf("utf8mb4_0900_ai_ci 应为默认排序规则: %+v", c)
+			}
+			utf8mb4Default = c.Name
+		}
+	}
+	if utf8mb4Default == "" {
+		t.Fatalf("排序规则列表应包含 utf8mb4_0900_ai_ci，共 %d 条", len(colls))
+	}
 }
 
 func TestSQLiteIndexAndDDL(t *testing.T) {

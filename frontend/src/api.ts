@@ -1,8 +1,10 @@
 import {
+    BuildDbUser,
     BuildTableDDL,
     DeleteDataSource,
     ExecuteSQL,
     GetTableInfo,
+    ListCollations,
     ListColumns,
     ListDataSources,
     ListDatabases,
@@ -19,6 +21,7 @@ export type TableInfo = meta.TableInfo
 export type ColumnInfo = meta.ColumnInfo
 export type IndexInfo = meta.IndexInfo
 export type TableDetail = meta.TableDetail
+export type CollationInfo = meta.CollationInfo
 export type StmtResult = sqlrun.StmtResult
 export {datasource, meta, ddl}
 
@@ -49,4 +52,6 @@ export const api = {
     executeSQL: ExecuteSQL,
     getTableInfo: GetTableInfo,
     buildTableDDL: BuildTableDDL,
+    buildDbUser: BuildDbUser,
+    listCollations: ListCollations,
 }
