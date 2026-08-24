@@ -220,10 +220,11 @@ export default function ObjectTree({items, onCreate, onEdit, onDelete}: Props) {
             {items.length === 0 ? (
                 <Empty style={{marginTop: 48}} description="暂无数据源"/>
             ) : (
-                <Tree
+                <Tree.DirectoryTree
                     treeData={filtered}
                     expandedKeys={expandedKeys}
                     onExpand={handleExpand}
+                    expandAction="doubleClick"
                     onRightClick={({event, node}) => {
                         const e = event as MouseEvent
                         setMenuState({x: e.clientX, y: e.clientY, node: node as unknown as ObjNode})
