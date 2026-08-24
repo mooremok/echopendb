@@ -93,11 +93,15 @@ body.sidebar-resizing * {
 }
 
 /* 撑满高度的页签容器：antd Tabs 默认不自适应父级高度，需要把
-   导航条之外的 content-holder 拉伸并限制最小高度 */
+   导航条之外的 body 拉满并裁剪（antd v6 DOM：body-holder > body > content，
+   v5 的 content-holder/tabpane 类名已不存在） */
 .fill-tabs {height: 100%; display: flex; flex-direction: column;}
-.fill-tabs > .ant-tabs-nav {margin-bottom: 8px; flex: none;}
-.fill-tabs .ant-tabs-content-holder {flex: 1; min-height: 0; overflow: hidden;}
-.fill-tabs .ant-tabs-content, .fill-tabs .ant-tabs-tabpane {height: 100%;}
+.fill-tabs > .ant-tabs-nav,
+.fill-tabs > div > .ant-tabs-nav {margin-bottom: 8px; flex: none;}
+.fill-tabs > .ant-tabs-body-holder,
+.fill-tabs > div > .ant-tabs-body-holder {flex: 1; min-height: 0; overflow: hidden;}
+.fill-tabs .ant-tabs-body {height: 100%;}
+.fill-tabs .ant-tabs-content {height: 100%;}
 
 /* ===== 主工作区页签（仿桌面 IDE）：灰色外壳上的胶囊页签 + 白色圆角内容卡 ===== */
 /* v6 页签导航有两种 DOM 包裹（> .ant-tabs-nav / > div > .ant-tabs-nav），两种都要命中 */
@@ -131,13 +135,15 @@ body.sidebar-resizing * {
 }
 /* antd 默认给活动页签文字上主色；桌面工具页签用中性深色 */
 .main-tabs.ant-tabs-card > .ant-tabs-nav .ant-tabs-tab-active .ant-tabs-tab-btn { color: inherit; }
-.main-tabs > .ant-tabs-content-holder {
+.main-tabs > .ant-tabs-body-holder,
+.main-tabs > div > .ant-tabs-body-holder {
   margin: 0 12px 12px;
   background: #fff;
   border: 1px solid var(--hairline);
   border-radius: 8px;
 }
-.main-tabs > .ant-tabs-content-holder > .ant-tabs-content > .ant-tabs-tabpane { padding: 12px; }
+.main-tabs > .ant-tabs-body-holder > .ant-tabs-body > .ant-tabs-content,
+.main-tabs > div > .ant-tabs-body-holder > .ant-tabs-body > .ant-tabs-content { padding: 12px; }
 
 /* 确认弹窗里的 SQL 预览块 */
 .sql-preview {
