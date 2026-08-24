@@ -4,3 +4,4 @@ frontend/dist
 
 # ZCode 会话内部文件
 .zcode/
+echopendb-res.syso
