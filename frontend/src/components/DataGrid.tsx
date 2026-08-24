@@ -104,7 +104,8 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
         }
         const v = rows[ri]?.[ci]
         commitGuard.current = true
-        setEditVal(v == null ? null : String(v))
+        // NULL 格也直接进入可输入状态（空串 + NULL 提示占位）；显式写 NULL 用 ∅
+        setEditVal(v == null ? '' : String(v))
         setEditing({ri, ci})
     }
 
@@ -115,8 +116,10 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
         const {ri, ci} = editing
         setEditing(null)
         const orig = rows[ri]?.[ci]
-        const origS = orig == null ? null : String(orig)
-        if (origS === editVal) return
+        const origNorm = orig == null ? null : String(orig)
+        // 原 NULL 且留空 = 保持 NULL 不动，不产生语句
+        const commitVal = editVal === '' && origNorm === null ? null : editVal
+        if (commitVal === origNorm) return
         const pkIdx = pkIndex()
         if (!pkIdx) {
             message.error('查询结果里缺少主键列，无法定位行')
@@ -126,7 +129,7 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
         let stmts: string[]
         try {
             stmts = await api.buildDataChanges(dsId, tableName, new ddl.DataChanges({
-                updates: [new ddl.UpdateChange({keys, sets: [mkCell(columns[ci], editVal)]})],
+                updates: [new ddl.UpdateChange({keys, sets: [mkCell(columns[ci], commitVal)]})],
             }))
         } catch (e) {
             setError(errMsg(e))
@@ -268,7 +271,7 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
                         autoFocus
                         value={editVal ?? ''}
                         disabled={editVal === null}
-                        placeholder={editVal === null ? 'NULL' : ''}
+                        placeholder={editVal === null || v == null ? 'NULL' : ''}
                         onFocus={e => e.target.select()}
                         onChange={e => setEditVal(e.target.value)}
                         onPressEnter={() => void commitCell()}
