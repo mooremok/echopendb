@@ -1,4 +1,5 @@
 import {useCallback, useEffect, useState} from 'react'
+import type {PointerEvent as ReactPointerEvent} from 'react'
 import {Alert, Layout, Typography, App as AntApp} from 'antd'
 import {DatabaseOutlined, RobotOutlined} from '@ant-design/icons'
 import {api, DataSource, errMsg} from './api'
@@ -7,12 +8,37 @@ import DataSourceModal from './components/DataSourceModal'
 
 const {Sider, Content} = Layout
 
+// 记住的侧栏宽度不合法时回默认值
+function loadSiderWidth(): number {
+    const v = Number(localStorage.getItem('siderWidth'))
+    return Number.isFinite(v) && v >= 220 && v <= 560 ? v : 320
+}
+
 export default function App() {
     const {message} = AntApp.useApp()
     const [dataSources, setDataSources] = useState<DataSource[]>([])
     const [loadError, setLoadError] = useState<string | null>(null)
     const [modalOpen, setModalOpen] = useState(false)
     const [editing, setEditing] = useState<DataSource | null>(null)
+    const [siderWidth, setSiderWidth] = useState<number>(loadSiderWidth)
+
+    function startResize(e: ReactPointerEvent<HTMLDivElement>) {
+        e.preventDefault()
+        const startX = e.clientX
+        const startW = siderWidth
+        let lastW = startW
+        const move = (ev: globalThis.PointerEvent) => {
+            lastW = Math.min(560, Math.max(220, startW + ev.clientX - startX))
+            setSiderWidth(lastW)
+        }
+        const up = () => {
+            window.removeEventListener('pointermove', move)
+            window.removeEventListener('pointerup', up)
+            localStorage.setItem('siderWidth', String(lastW))
+        }
+        window.addEventListener('pointermove', move)
+        window.addEventListener('pointerup', up)
+    }
 
     const load = useCallback(async () => {
         try {
@@ -40,28 +66,32 @@ export default function App() {
 
     return (
         <Layout style={{height: '100vh'}}>
-            <Sider width={320} theme="light" style={{borderRight: '1px solid #f0f0f0', overflow: 'auto'}}>
-                <div style={{padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 8}}>
-                    <DatabaseOutlined style={{color: '#1677ff'}}/>
-                    <Typography.Text strong>EchoOpenDB</Typography.Text>
+            <Sider width={siderWidth} theme="light"
+                   style={{position: 'relative', borderRight: '1px solid #f0f0f0'}}>
+                <div style={{height: '100%', overflow: 'auto'}}>
+                    <div style={{padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 8}}>
+                        <DatabaseOutlined style={{color: '#1677ff'}}/>
+                        <Typography.Text strong>EchoOpenDB</Typography.Text>
+                    </div>
+                    <div style={{padding: '0 12px 12px'}}>
+                        {loadError !== null && (
+                            <Alert type="error" showIcon message={loadError} style={{marginBottom: 8}}/>
+                        )}
+                        <ObjectTree
+                            items={dataSources}
+                            onCreate={() => {
+                                setEditing(null)
+                                setModalOpen(true)
+                            }}
+                            onEdit={(ds) => {
+                                setEditing(ds)
+                                setModalOpen(true)
+                            }}
+                            onDelete={handleDelete}
+                        />
+                    </div>
                 </div>
-                <div style={{padding: '0 12px 12px'}}>
-                    {loadError !== null && (
-                        <Alert type="error" showIcon message={loadError} style={{marginBottom: 8}}/>
-                    )}
-                    <ObjectTree
-                        items={dataSources}
-                        onCreate={() => {
-                            setEditing(null)
-                            setModalOpen(true)
-                        }}
-                        onEdit={(ds) => {
-                            setEditing(ds)
-                            setModalOpen(true)
-                        }}
-                        onDelete={handleDelete}
-                    />
-                </div>
+                <div className="sider-resizer" onPointerDown={startResize}/>
             </Sider>
             <Content style={{overflow: 'auto', background: '#fff'}}>
                 <Typography.Text type="secondary" style={{padding: 16, display: 'block'}}>

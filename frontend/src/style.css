@@ -14,3 +14,19 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* 左侧栏拖拽调宽手柄 */
+.sider-resizer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 5px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 10;
+}
+
+.sider-resizer:hover,
+.sider-resizer:active {
+  background: rgba(22, 119, 255, 0.45);
+}
