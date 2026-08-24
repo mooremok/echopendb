@@ -7,8 +7,10 @@ import (
 	"strings"
 )
 
-// DbUserRequest 「建库与用户」表单的生成请求。用户段留空则只建库不建用户不授权。
+// DbUserRequest 「建库与用户」表单的生成请求。用户段留空则只建库不建用户不授权；
+// CreateDb=false 表示对已有库建用户授权（不生成 CREATE DATABASE），此时用户段必填。
 type DbUserRequest struct {
+	CreateDb    bool     `json:"createDb"`
 	Database    string   `json:"database"`
 	Charset     string   `json:"charset"`
 	Collation   string   `json:"collation"`
@@ -48,17 +50,22 @@ func BuildDbUser(req DbUserRequest) (string, error) {
 		return "", errors.New("字符集/排序规则名称只允许字母、数字、下划线")
 	}
 	var stmts []string
-	create := "CREATE DATABASE " + quote(db, true)
-	if req.Charset != "" {
-		create += " CHARACTER SET " + req.Charset
+	if req.CreateDb {
+		create := "CREATE DATABASE " + quote(db, true)
+		if req.Charset != "" {
+			create += " CHARACTER SET " + req.Charset
+		}
+		if req.Collation != "" {
+			create += " COLLATE " + req.Collation
+		}
+		stmts = append(stmts, create+";")
 	}
-	if req.Collation != "" {
-		create += " COLLATE " + req.Collation
-	}
-	stmts = append(stmts, create+";")
 
 	user := strings.TrimSpace(req.User)
 	if user == "" {
+		if !req.CreateDb {
+			return "", errors.New("不新建库时必须填写用户名（否则没有可执行的语句）")
+		}
 		return strings.Join(stmts, "\n"), nil
 	}
 	if req.Password == "" {

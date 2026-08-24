@@ -126,6 +126,7 @@ export namespace ddl {
 		}
 	}
 	export class DbUserRequest {
+	    createDb: boolean;
 	    database: string;
 	    charset: string;
 	    collation: string;
@@ -142,6 +143,7 @@ export namespace ddl {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.createDb = source["createDb"];
 	        this.database = source["database"];
 	        this.charset = source["charset"];
 	        this.collation = source["collation"];

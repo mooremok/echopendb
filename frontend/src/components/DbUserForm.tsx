@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react'
-import {Alert, App as AntApp, Button, Checkbox, Form, Input, Modal, Radio, Select, Typography} from 'antd'
+import {Alert, App as AntApp, Checkbox, Form, Input, Modal, Radio, Select, Typography} from 'antd'
 import {api, CollationInfo, DataSource, ddl, errMsg} from '../api'
 
 interface Props {
@@ -9,6 +9,7 @@ interface Props {
 }
 
 interface FormValues {
+    mode: 'new' | 'existing'
     database: string
     charset: string
     collation: string
@@ -37,10 +38,74 @@ function DbUserForm({ds, onCancel, onCreated}: Props) {
     const [previewError, setPreviewError] = useState<string | null>(null)
     const [execError, setExecError] = useState<string | null>(null)
     const [running, setRunning] = useState(false)
+    const [dbOptions, setDbOptions] = useState<string[]>([])
+    const [tableOptions, setTableOptions] = useState<string[]>([])
     // 表单任意变化时自增，预览 effect 据此重建（buildDbUser 很轻，不需要防抖）
     const [ver, setVer] = useState(0)
 
     const charsets = Array.from(new Set(collations.map(c => c.charset)))
+
+    // useWatch 必须在组件顶层调用，绝不能放进 filter/map 回调（首渲染空数组 0 次、数据回来 N 次，
+    // hook 数量对不上会直接白屏）
+    const charset = Form.useWatch('charset', form)
+    const mode = Form.useWatch('mode', form)
+    const scope = Form.useWatch('scope', form)
+    const database = Form.useWatch('database', form)
+    const collationOptions = collations.filter(c => c.charset === charset)
+
+    // 已有库模式的库名下拉
+    useEffect(() => {
+        let alive = true
+        api.listDatabases(ds.id).then(dbs => {
+            if (alive) setDbOptions(dbs)
+        }).catch(e => {
+            if (alive) message.error(`获取库列表失败：${errMsg(e)}`)
+        })
+        return () => {
+            alive = false
+        }
+    }, [ds.id, message])
+
+    // 已有库 + 指定表时加载该库的表名下拉
+    useEffect(() => {
+        if (mode !== 'existing' || scope !== 'table' || !database) {
+            setTableOptions([])
+            return
+        }
+        let alive = true
+        api.listTables(ds.id, database).then(ts => {
+            if (alive) setTableOptions(ts.map(t => t.name))
+        }).catch(e => {
+            if (alive) {
+                setTableOptions([])
+                message.error(`获取表列表失败：${errMsg(e)}`)
+            }
+        })
+        return () => {
+            alive = false
+        }
+    }, [mode, scope, database, ds.id, message])
+
+    function reqOf(v: FormValues): ddl.DbUserRequest {
+        return new ddl.DbUserRequest({
+            createDb: v.mode === 'new',
+            database: v.database?.trim() ?? '',
+            charset: v.mode === 'new' ? (v.charset ?? '') : '',
+            collation: v.mode === 'new' ? (v.collation ?? '') : '',
+            user: v.user?.trim() ?? '',
+            host: v.host?.trim() ?? '',
+            password: v.password ?? '',
+            privMode: v.privMode ?? 'readwrite',
+            customPrivs: v.customPrivs ?? [],
+            table: v.mode === 'existing' && v.scope === 'table' ? (v.table?.trim() ?? '') : '',
+        })
+    }
+
+    function handleModeChange() {
+        // 两种模式的库名语义不同（新名字 vs 从已有库选），切换时清空避免脏值串场
+        form.setFieldsValue({database: '', scope: 'db', table: ''})
+        setVer(v => v + 1)
+    }
 
     // 打开即拉取服务端真实的字符集/排序规则列表；失败则下拉为空、预览里不拼字符集，用户可看到
     useEffect(() => {
@@ -59,32 +124,17 @@ function DbUserForm({ds, onCancel, onCreated}: Props) {
         }
     }, [ds.id, form, message])
 
-    // useWatch 必须在组件顶层调用，绝不能放进 filter 回调（首渲染空数组 0 次、数据回来 300 次，
-    // hook 数量对不上会直接白屏）
-    const charset = Form.useWatch('charset', form)
-    const collationOptions = collations.filter(c => c.charset === charset)
-
     useEffect(() => {
         if (!ds.id) return
-        const v = form.getFieldsValue()
-        const req = new ddl.DbUserRequest({
-            database: v.database?.trim() ?? '',
-            charset: v.charset ?? '',
-            collation: v.collation ?? '',
-            user: v.user?.trim() ?? '',
-            host: v.host?.trim() ?? '',
-            password: v.password ?? '',
-            privMode: v.privMode ?? 'readwrite',
-            customPrivs: v.customPrivs ?? [],
-            table: v.scope === 'table' ? (v.table?.trim() ?? '') : '',
-        })
-        api.buildDbUser(req).then(sql => {
+        api.buildDbUser(reqOf(form.getFieldsValue())).then(sql => {
             setPreview(sql)
             setPreviewError(null)
         }).catch(e => {
             setPreview('')
             setPreviewError(errMsg(e))
         })
+        // reqOf 读的是整个表单当前值，依赖 ver 自增触发
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [ver, collations, ds.id, form])
 
     function handleCharsetChange(cs: string) {
@@ -101,20 +151,10 @@ function DbUserForm({ds, onCancel, onCreated}: Props) {
             return // 校验失败信息已展示在字段上
         }
         setExecError(null)
-        const req = new ddl.DbUserRequest({
-            database: v.database.trim(),
-            charset: v.charset,
-            collation: v.collation,
-            user: v.user.trim(),
-            host: v.host.trim(),
-            password: v.password,
-            privMode: v.privMode,
-            customPrivs: v.customPrivs,
-            table: v.scope === 'table' ? v.table.trim() : '',
-        })
+        // 重新生成而不是复用预览状态，避免预览异步更新滞后导致执行的 SQL 和看到的不一致
         let sql: string
         try {
-            sql = await api.buildDbUser(req)
+            sql = await api.buildDbUser(reqOf(v))
         } catch (e) {
             message.error(errMsg(e))
             return
@@ -165,33 +205,74 @@ function DbUserForm({ds, onCancel, onCreated}: Props) {
             <Form
                 form={form}
                 layout="vertical"
-                initialValues={{privMode: 'readwrite', customPrivs: [], scope: 'db'}}
+                initialValues={{mode: 'new', privMode: 'readwrite', customPrivs: [], scope: 'db'}}
                 onValuesChange={() => setVer(v => v + 1)}
             >
-                <Typography.Text type="secondary">数据库</Typography.Text>
+                <Form.Item name="mode" label="库" style={{marginBottom: 8}}>
+                    <Radio.Group
+                        options={[
+                            {value: 'new', label: '新建库'},
+                            {value: 'existing', label: '已有库（只建用户并授权）'},
+                        ]}
+                        onChange={handleModeChange}
+                    />
+                </Form.Item>
+                {mode === 'new' ? (
+                    <>
+                        <Typography.Text type="secondary">数据库</Typography.Text>
+                        <div style={{display: 'flex', gap: 8}}>
+                            <Form.Item
+                                name="database"
+                                label="库名"
+                                style={{flex: 1}}
+                                rules={[{required: true, message: '请输入库名'}]}
+                            >
+                                <Input placeholder="如 orders_2026" autoFocus/>
+                            </Form.Item>
+                            <Form.Item name="charset" label="字符集" style={{width: 160}}>
+                                <Select showSearch options={charsets.map(c => ({value: c, label: c}))}
+                                        onChange={handleCharsetChange}/>
+                            </Form.Item>
+                            <Form.Item name="collation" label="排序规则" style={{width: 220}}>
+                                <Select showSearch options={collationOptions.map(c => ({
+                                    value: c.name, label: c.default ? `${c.name}（默认）` : c.name,
+                                }))}/>
+                            </Form.Item>
+                        </div>
+                    </>
+                ) : (
+                    <>
+                        <Typography.Text type="secondary">授权目标库</Typography.Text>
+                        <Form.Item
+                            name="database"
+                            label="库名"
+                            style={{marginBottom: 8}}
+                            rules={[{required: true, message: '请选择库'}]}
+                        >
+                            <Select
+                                showSearch
+                                placeholder="选择已有库"
+                                options={dbOptions.map(n => ({value: n, label: n}))}
+                            />
+                        </Form.Item>
+                    </>
+                )}
+
+                <Typography.Text type="secondary">
+                    用户与授权{mode === 'new' ? '（留空用户名则只建库）' : ''}
+                </Typography.Text>
                 <div style={{display: 'flex', gap: 8}}>
                     <Form.Item
-                        name="database"
-                        label="库名"
+                        name="user"
+                        label="用户名"
                         style={{flex: 1}}
-                        rules={[{required: true, message: '请输入库名'}]}
+                        dependencies={['mode']}
+                        rules={[({getFieldValue}) => ({
+                            validator: (_, value: string) => getFieldValue('mode') === 'existing' && !value?.trim()
+                                ? Promise.reject(new Error('对已有库授权时用户名必填'))
+                                : Promise.resolve(),
+                        })]}
                     >
-                        <Input placeholder="如 orders_2026" autoFocus/>
-                    </Form.Item>
-                    <Form.Item name="charset" label="字符集" style={{width: 160}}>
-                        <Select showSearch options={charsets.map(c => ({value: c, label: c}))}
-                                onChange={handleCharsetChange}/>
-                    </Form.Item>
-                    <Form.Item name="collation" label="排序规则" style={{width: 220}}>
-                        <Select showSearch options={collationOptions.map(c => ({
-                            value: c.name, label: c.default ? `${c.name}（默认）` : c.name,
-                        }))}/>
-                    </Form.Item>
-                </div>
-
-                <Typography.Text type="secondary">用户与授权（留空用户名则只建库）</Typography.Text>
-                <div style={{display: 'flex', gap: 8}}>
-                    <Form.Item name="user" label="用户名" style={{flex: 1}}>
                         <Input autoComplete="off"/>
                     </Form.Item>
                     <Form.Item name="host" label="主机" style={{width: 180}}>
@@ -221,29 +302,31 @@ function DbUserForm({ds, onCancel, onCreated}: Props) {
                             ]}
                         />
                     </Form.Item>
-                    <Form.Item name="scope" label="授权范围" style={{flex: 1}}>
-                        <Radio.Group
-                            options={[
-                                {value: 'db', label: '整库（库.*）'},
-                                {value: 'table', label: '指定表'},
-                            ]}
-                        />
-                    </Form.Item>
-                    <Form.Item
-                        noStyle
-                        dependencies={['scope']}
-                    >
-                        {({getFieldValue}) => getFieldValue('scope') === 'table' ? (
-                            <Form.Item
-                                name="table"
-                                label="表名"
-                                style={{width: 180}}
-                                rules={[{required: true, message: '指定表时表名必填'}]}
-                            >
-                                <Input/>
-                            </Form.Item>
-                        ) : <div style={{width: 180}}/>}
-                    </Form.Item>
+                    {/* 新库是空的没有表可指定，「指定表」只对已有库有意义 */}
+                    {mode === 'existing' && (
+                        <Form.Item name="scope" label="授权范围" style={{flex: 1}}>
+                            <Radio.Group
+                                options={[
+                                    {value: 'db', label: '整库（库.*）'},
+                                    {value: 'table', label: '指定表'},
+                                ]}
+                            />
+                        </Form.Item>
+                    )}
+                    {mode === 'existing' && scope === 'table' && (
+                        <Form.Item
+                            name="table"
+                            label="表"
+                            style={{width: 200}}
+                            rules={[{required: true, message: '指定表时表名必填'}]}
+                        >
+                            <Select
+                                showSearch
+                                placeholder="选择表"
+                                options={tableOptions.map(n => ({value: n, label: n}))}
+                            />
+                        </Form.Item>
+                    )}
                 </div>
                 <Form.Item noStyle dependencies={['privMode']}>
                     {({getFieldValue}) => getFieldValue('privMode') === 'custom' ? (

@@ -10,18 +10,18 @@ func TestBuildDbUser(t *testing.T) {
 	}{
 		{
 			name: "只建库",
-			req:  DbUserRequest{Database: "app"},
+			req:  DbUserRequest{CreateDb: true, Database: "app"},
 			want: "CREATE DATABASE `app`;",
 		},
 		{
 			name: "建库带字符集排序规则",
-			req:  DbUserRequest{Database: "app", Charset: "utf8mb4", Collation: "utf8mb4_general_ci"},
+			req:  DbUserRequest{CreateDb: true, Database: "app", Charset: "utf8mb4", Collation: "utf8mb4_general_ci"},
 			want: "CREATE DATABASE `app` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;",
 		},
 		{
 			name: "完整三段读写默认主机",
 			req: DbUserRequest{
-				Database: "app", Charset: "utf8mb4", Collation: "utf8mb4_general_ci",
+				CreateDb: true, Database: "app", Charset: "utf8mb4", Collation: "utf8mb4_general_ci",
 				User: "dev", Password: "p@ss", PrivMode: "readwrite",
 			},
 			want: "CREATE DATABASE `app` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;\n" +
@@ -30,7 +30,7 @@ func TestBuildDbUser(t *testing.T) {
 		},
 		{
 			name: "只读模板指定主机",
-			req:  DbUserRequest{Database: "app", User: "dev", Host: "10.0.0.%", Password: "x", PrivMode: "readonly"},
+			req:  DbUserRequest{CreateDb: true, Database: "app", User: "dev", Host: "10.0.0.%", Password: "x", PrivMode: "readonly"},
 			want: "CREATE DATABASE `app`;\n" +
 				"CREATE USER 'dev'@'10.0.0.%' IDENTIFIED BY 'x';\n" +
 				"GRANT SELECT ON `app`.* TO 'dev'@'10.0.0.%';",
@@ -38,7 +38,7 @@ func TestBuildDbUser(t *testing.T) {
 		{
 			name: "自定义权限指定表",
 			req: DbUserRequest{
-				Database: "app", User: "dev", Password: "x", PrivMode: "custom",
+				CreateDb: true, Database: "app", User: "dev", Password: "x", PrivMode: "custom",
 				CustomPrivs: []string{"ALTER", "DROP"}, Table: "t1",
 			},
 			want: "CREATE DATABASE `app`;\n" +
@@ -47,10 +47,22 @@ func TestBuildDbUser(t *testing.T) {
 		},
 		{
 			name: "库名反引号与密码引号分号转义",
-			req:  DbUserRequest{Database: "a`b", User: "u's", Password: "p';\\x", PrivMode: "readonly"},
+			req:  DbUserRequest{CreateDb: true, Database: "a`b", User: "u's", Password: "p';\\x", PrivMode: "readonly"},
 			want: "CREATE DATABASE `a``b`;\n" +
 				"CREATE USER 'u''s'@'%' IDENTIFIED BY 'p'';\\\\x';\n" +
 				"GRANT SELECT ON `a``b`.* TO 'u''s'@'%';",
+		},
+		{
+			name: "已有库只建用户整库授权",
+			req:  DbUserRequest{Database: "app", User: "dev", Password: "x", PrivMode: "readwrite"},
+			want: "CREATE USER 'dev'@'%' IDENTIFIED BY 'x';\n" +
+				"GRANT SELECT, INSERT, UPDATE, DELETE ON `app`.* TO 'dev'@'%';",
+		},
+		{
+			name: "已有库指定表授权",
+			req:  DbUserRequest{Database: "app", User: "dev", Password: "x", PrivMode: "readonly", Table: "t1"},
+			want: "CREATE USER 'dev'@'%' IDENTIFIED BY 'x';\n" +
+				"GRANT SELECT ON `app`.`t1` TO 'dev'@'%';",
 		},
 	}
 	for _, c := range cases {
@@ -74,8 +86,9 @@ func TestBuildDbUserErrors(t *testing.T) {
 		{"库名为空", DbUserRequest{}},
 		{"填用户未填密码", DbUserRequest{Database: "app", User: "dev", PrivMode: "readonly"}},
 		{"自定义权限为空", DbUserRequest{Database: "app", User: "dev", Password: "x", PrivMode: "custom"}},
-		{"权限模板非法", DbUserRequest{Database: "app", User: "dev", Password: "x", PrivMode: "all"}},
-		{"字符集带空格", DbUserRequest{Database: "app", Charset: "utf8 mb4"}},
+		{"权限模板非法", DbUserRequest{CreateDb: true, Database: "app", User: "dev", Password: "x", PrivMode: "all"}},
+		{"字符集带空格", DbUserRequest{CreateDb: true, Database: "app", Charset: "utf8 mb4"}},
+		{"已有库未填用户", DbUserRequest{Database: "app"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
