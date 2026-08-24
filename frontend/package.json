@@ -10,7 +10,6 @@
   },
   "dependencies": {
     "@ant-design/icons": "^6.3.2",
-    "@ant-design/v5-patch-for-react-19": "^1.0.3",
     "@codemirror/lang-sql": "^6.10.0",
     "antd": "^6.6.1",
     "codemirror": "^6.0.2",

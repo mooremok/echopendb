@@ -56,7 +56,8 @@ func ListDatabases(db *sql.DB, dsType datasource.Type) ([]string, error) {
 		return nil, fmt.Errorf("查询库列表失败: %w", err)
 	}
 	defer rows.Close()
-	var out []string
+	// make 出空切片：nil 会被 JSON 编成 null，前端 .map/.length 直接崩（系统表会命中零行）
+	out := make([]string, 0)
 	for rows.Next() {
 		var name string
 		if err := rows.Scan(&name); err != nil {
@@ -86,7 +87,7 @@ func ListTables(db *sql.DB, dsType datasource.Type, schema string) ([]TableInfo,
 		return nil, fmt.Errorf("查询表列表失败: %w", err)
 	}
 	defer rows.Close()
-	var out []TableInfo
+	out := make([]TableInfo, 0)
 	for rows.Next() {
 		var t TableInfo
 		var typ string
@@ -129,7 +130,7 @@ func ListColumns(db *sql.DB, dsType datasource.Type, schema, table string) ([]Co
 		return nil, fmt.Errorf("查询列信息失败: %w", err)
 	}
 	defer rows.Close()
-	var out []ColumnInfo
+	out := make([]ColumnInfo, 0)
 	for rows.Next() {
 		var c ColumnInfo
 		var nullable string
@@ -324,7 +325,7 @@ func ListCollations(db *sql.DB) ([]CollationInfo, error) {
 		return nil, fmt.Errorf("查询排序规则失败: %w", err)
 	}
 	defer rows.Close()
-	var out []CollationInfo
+	out := make([]CollationInfo, 0)
 	for rows.Next() {
 		var c CollationInfo
 		var isDefault string

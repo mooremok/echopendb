@@ -59,7 +59,10 @@ function DbUserForm({ds, onCancel, onCreated}: Props) {
         }
     }, [ds.id, form, message])
 
-    const collationOptions = collations.filter(c => c.charset === Form.useWatch('charset', form))
+    // useWatch 必须在组件顶层调用，绝不能放进 filter 回调（首渲染空数组 0 次、数据回来 300 次，
+    // hook 数量对不上会直接白屏）
+    const charset = Form.useWatch('charset', form)
+    const collationOptions = collations.filter(c => c.charset === charset)
 
     useEffect(() => {
         if (!ds.id) return
