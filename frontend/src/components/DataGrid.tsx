@@ -255,42 +255,42 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
 
     function serverCell(ri: number, ci: number) {
         const v = rows[ri]?.[ci]
-        if (editing && editing.ri === ri && editing.ci === ci) {
-            return (
-                <Input
-                    size="small"
-                    variant="borderless"
-                    style={{padding: 0}}
-                    autoFocus
-                    value={editVal ?? ''}
-                    disabled={editVal === null}
-                    placeholder={editVal === null ? 'NULL' : ''}
-                    onFocus={e => e.target.select()}
-                    onChange={e => setEditVal(e.target.value)}
-                    onPressEnter={() => void commitCell()}
-                    onBlur={() => void commitCell()}
-                    onKeyDown={e => {
-                        if (e.key === 'Escape') {
-                            commitGuard.current = false
-                            setEditing(null)
-                        }
-                    }}
-                    suffix={(
-                        <a
-                            onClick={e => {
-                                e.stopPropagation()
-                                setEditVal(editVal === null ? '' : null)
-                            }}
-                            style={{fontSize: 10, color: editVal === null ? '#1677ff' : '#bfbfbf'}}
-                            title="设为 / 取消 NULL"
-                        >∅</a>
-                    )}
-                />
-            )
-        }
+        const isEditing = !!editing && editing.ri === ri && editing.ci === ci
         return (
-            <span style={{display: 'block'}} onDoubleClick={() => openCell(ri, ci)}>
+            // 编辑框绝对定位铺满单元格盖在原文字上：原文字继续占位，列宽不会因输入框的默认宽度被撑开
+            <span style={{display: 'block', position: 'relative'}} onDoubleClick={() => openCell(ri, ci)}>
                 {v == null ? <span style={{color: '#bfbfbf'}}>NULL</span> : String(v)}
+                {isEditing && (
+                    <Input
+                        size="small"
+                        variant="borderless"
+                        style={{position: 'absolute', inset: 0, padding: 0, background: '#fff'}}
+                        autoFocus
+                        value={editVal ?? ''}
+                        disabled={editVal === null}
+                        placeholder={editVal === null ? 'NULL' : ''}
+                        onFocus={e => e.target.select()}
+                        onChange={e => setEditVal(e.target.value)}
+                        onPressEnter={() => void commitCell()}
+                        onBlur={() => void commitCell()}
+                        onKeyDown={e => {
+                            if (e.key === 'Escape') {
+                                commitGuard.current = false
+                                setEditing(null)
+                            }
+                        }}
+                        suffix={(
+                            <a
+                                onClick={e => {
+                                    e.stopPropagation()
+                                    setEditVal(editVal === null ? '' : null)
+                                }}
+                                style={{fontSize: 10, color: editVal === null ? '#1677ff' : '#bfbfbf'}}
+                                title="设为 / 取消 NULL"
+                            >∅</a>
+                        )}
+                    />
+                )}
             </span>
         )
     }
@@ -298,25 +298,28 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
     function newCell(r: NewRow, ci: number) {
         const v = r.vals[ci]
         return (
-            <Input
-                size="small"
-                variant="borderless"
-                style={{padding: 0}}
-                value={v ?? ''}
-                disabled={v === null}
-                placeholder={v === null ? 'NULL' : ''}
-                onChange={e => setNewCell(r.rid, ci, e.target.value)}
-                suffix={(
-                    <a
-                        onClick={e => {
-                            e.stopPropagation()
-                            setNewCell(r.rid, ci, v === null ? '' : null)
-                        }}
-                        style={{fontSize: 10, color: v === null ? '#1677ff' : '#bfbfbf'}}
-                        title="设为 / 取消 NULL"
-                    >∅</a>
-                )}
-            />
+            // 同上：绝对定位输入框不参与列宽计算，加草稿行不会把列撑宽
+            <span style={{display: 'block', position: 'relative', minHeight: 22}}>
+                <Input
+                    size="small"
+                    variant="borderless"
+                    style={{position: 'absolute', inset: 0, padding: 0}}
+                    value={v ?? ''}
+                    disabled={v === null}
+                    placeholder={v === null ? 'NULL' : ''}
+                    onChange={e => setNewCell(r.rid, ci, e.target.value)}
+                    suffix={(
+                        <a
+                            onClick={e => {
+                                e.stopPropagation()
+                                setNewCell(r.rid, ci, v === null ? '' : null)
+                            }}
+                            style={{fontSize: 10, color: v === null ? '#1677ff' : '#bfbfbf'}}
+                            title="设为 / 取消 NULL"
+                        >∅</a>
+                    )}
+                />
+            </span>
         )
     }
 
