@@ -6,6 +6,10 @@ export function DeleteDataSource(arg1) {
   return window['go']['main']['App']['DeleteDataSource'](arg1);
 }
 
+export function ExecuteSQL(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ExecuteSQL'](arg1, arg2, arg3);
+}
+
 export function ListColumns(arg1, arg2, arg3) {
   return window['go']['main']['App']['ListColumns'](arg1, arg2, arg3);
 }

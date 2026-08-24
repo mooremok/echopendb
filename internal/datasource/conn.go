@@ -35,6 +35,11 @@ func (ds *DataSource) DSNNoDB() string {
 	return ds.dsn("")
 }
 
+// DSNWithDB 连到指定库的 DSN，供 SQL 执行（SQLite 忽略 database）
+func (ds *DataSource) DSNWithDB(database string) string {
+	return ds.dsn(database)
+}
+
 // DriverName 对应驱动的 sql.Open 名称
 func (ds *DataSource) DriverName() string {
 	if ds.Type == TypeMySQL {

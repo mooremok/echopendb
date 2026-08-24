@@ -15,6 +15,7 @@ import (
 
 	"echopendb/internal/datasource"
 	"echopendb/internal/meta"
+	"echopendb/internal/sqlrun"
 )
 
 // App struct
@@ -22,7 +23,7 @@ type App struct {
 	ctx   context.Context
 	store *datasource.Store
 	mu    sync.Mutex
-	conns map[string]*sql.DB // dsID → 元数据查询连接
+	conns map[string]*sql.DB // "dsID\x00库名" → 连接（库名空 = 无默认库的元数据连接）
 }
 
 // NewApp creates a new App application struct
@@ -62,20 +63,24 @@ func (a *App) resolveDS(id string) (datasource.DataSource, error) {
 	return st.Get(id)
 }
 
-// getMetaConn 取（并缓存）数据源的元数据连接。连接不带默认库，便于 MySQL 跨库浏览；
-// 配置变更/删除时由 closeConn 失效。
-func (a *App) getMetaConn(id string) (*sql.DB, datasource.DataSource, error) {
+// getConn 取（并缓存）数据源在指定库上的连接。database 为空表示不带默认库（元数据跨库浏览用）；
+// SQLite 是单文件单库，库名归一为空。配置变更/删除时由 closeConn 失效。
+func (a *App) getConn(id, database string) (*sql.DB, datasource.DataSource, error) {
 	ds, err := a.resolveDS(id)
 	if err != nil {
 		return nil, ds, err
 	}
+	if ds.Type == datasource.TypeSQLite {
+		database = ""
+	}
+	key := id + "\x00" + database
 	a.mu.Lock()
-	cached := a.conns[id]
+	cached := a.conns[key]
 	a.mu.Unlock()
 	if cached != nil {
 		return cached, ds, nil
 	}
-	db, err := sql.Open(ds.DriverName(), ds.DSNNoDB())
+	db, err := sql.Open(ds.DriverName(), ds.DSNWithDB(database))
 	if err != nil {
 		return nil, ds, fmt.Errorf("打开连接失败: %w", err)
 	}
@@ -86,23 +91,29 @@ func (a *App) getMetaConn(id string) (*sql.DB, datasource.DataSource, error) {
 		return nil, ds, fmt.Errorf("连接失败: %w", err)
 	}
 	a.mu.Lock()
-	if a.conns[id] != nil {
+	if a.conns[key] != nil {
 		db.Close()
-		db = a.conns[id]
+		db = a.conns[key]
 	} else {
-		a.conns[id] = db
+		a.conns[key] = db
 	}
 	a.mu.Unlock()
 	return db, ds, nil
 }
 
-// closeConn 关闭并丢弃缓存连接（数据源已改配置或删除，旧连接不可再用）
+// closeConn 关闭并丢弃该数据源的全部缓存连接（配置已改或已删除，旧连接不可再用）
 func (a *App) closeConn(id string) {
+	prefix := id + "\x00"
 	a.mu.Lock()
-	c := a.conns[id]
-	delete(a.conns, id)
+	var stale []*sql.DB
+	for k, c := range a.conns {
+		if strings.HasPrefix(k, prefix) {
+			stale = append(stale, c)
+			delete(a.conns, k)
+		}
+	}
 	a.mu.Unlock()
-	if c != nil {
+	for _, c := range stale {
 		c.Close()
 	}
 }
@@ -206,7 +217,7 @@ func (a *App) PickSQLiteFile() (string, error) {
 
 // ListDatabases 对象树第一层：MySQL 列出账号可见的全部库，SQLite 固定 main
 func (a *App) ListDatabases(dsID string) ([]string, error) {
-	conn, ds, err := a.getMetaConn(dsID)
+	conn, ds, err := a.getConn(dsID, "")
 	if err != nil {
 		return nil, err
 	}
@@ -215,7 +226,7 @@ func (a *App) ListDatabases(dsID string) ([]string, error) {
 
 // ListTables 对象树第二层：指定库下的表与视图
 func (a *App) ListTables(dsID, dbName string) ([]meta.TableInfo, error) {
-	conn, ds, err := a.getMetaConn(dsID)
+	conn, ds, err := a.getConn(dsID, "")
 	if err != nil {
 		return nil, err
 	}
@@ -224,11 +235,21 @@ func (a *App) ListTables(dsID, dbName string) ([]meta.TableInfo, error) {
 
 // ListColumns 对象树第三层：表的列
 func (a *App) ListColumns(dsID, dbName, tableName string) ([]meta.ColumnInfo, error) {
-	conn, ds, err := a.getMetaConn(dsID)
+	conn, ds, err := a.getConn(dsID, "")
 	if err != nil {
 		return nil, err
 	}
 	return meta.ListColumns(conn, ds.Type, dbName, tableName)
+}
+
+// ExecuteSQL 在指定数据源/库上执行 SQL：多条按分号拆分逐条执行，
+// 单条失败即停（错误写在该条的 Error 字段，前面的成功结果仍然返回）
+func (a *App) ExecuteSQL(dsID, dbName, sqlText string) ([]sqlrun.StmtResult, error) {
+	conn, _, err := a.getConn(dsID, dbName)
+	if err != nil {
+		return nil, err
+	}
+	return sqlrun.Run(conn, sqlText), nil
 }
 
 // WriteClientLog 前端异常/错误落盘到配置目录 client.log，供用户端问题排查

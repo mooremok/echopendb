@@ -100,3 +100,34 @@ export namespace meta {
 
 }
 
+export namespace sqlrun {
+	
+	export class StmtResult {
+	    sql: string;
+	    columns: string[];
+	    rows: any[][];
+	    affected: number;
+	    lastInsertId: number;
+	    costMs: number;
+	    truncated: boolean;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new StmtResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.sql = source["sql"];
+	        this.columns = source["columns"];
+	        this.rows = source["rows"];
+	        this.affected = source["affected"];
+	        this.lastInsertId = source["lastInsertId"];
+	        this.costMs = source["costMs"];
+	        this.truncated = source["truncated"];
+	        this.error = source["error"];
+	    }
+	}
+
+}
+
