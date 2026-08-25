@@ -14,8 +14,9 @@ import {
 import {DeleteOutlined, EditOutlined, PlusOutlined} from '@ant-design/icons'
 import {api, errMsg, AiSettings, AiSkill} from '../api'
 
-// 模型建议项；DeepSeek 出新模型时直接手填即可
-const MODEL_OPTIONS = ['deepseek-v4-flash', 'deepseek-v4-pro']
+// 渠道与模型建议项（AI 面板与设置弹窗共用）；DeepSeek 出新模型时直接手填即可
+export const PROVIDER_OPTIONS = [{value: 'deepseek', label: 'DeepSeek'}]
+export const MODEL_OPTIONS = ['deepseek-v4-flash', 'deepseek-v4-pro']
 
 interface Props {
     open: boolean
@@ -134,7 +135,7 @@ export default function AiSettingsModal({open, onClose}: Props) {
                                         style={{width: '100%'}}
                                         value={provider}
                                         onChange={setProvider}
-                                        options={[{value: 'deepseek', label: 'DeepSeek'}]}
+                                        options={PROVIDER_OPTIONS}
                                     />
                                 </div>
                                 <div>

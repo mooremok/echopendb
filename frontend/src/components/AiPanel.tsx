@@ -1,11 +1,11 @@
 import {useEffect, useRef, useState} from 'react'
 import type {ReactNode} from 'react'
 import {Alert, App as AntApp, Button, Empty, Input, Select, Spin, Tooltip, Typography} from 'antd'
-import {ClearOutlined, RobotOutlined, SendOutlined, SettingOutlined, StopOutlined} from '@ant-design/icons'
+import {ClearOutlined, ArrowUpOutlined, RobotOutlined, StopOutlined, SettingOutlined} from '@ant-design/icons'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {api, errMsg, ai, EventsOn, AiSettings, AiSkill} from '../api'
-import AiSettingsModal from './AiSettingsModal'
+import AiSettingsModal, {MODEL_OPTIONS, PROVIDER_OPTIONS} from './AiSettingsModal'
 
 // AI 面板的表上下文：跟随当前活跃页签（表页签带表名，SQL 工作台只带数据源/库）
 export interface AiTarget {
@@ -173,7 +173,21 @@ export default function AiPanel({target}: {target: AiTarget | null}) {
         ddlCache.current.clear()
     }
 
-    const ready = settings !== null && settings.hasKey && settings.model !== ''
+    const hasKey = settings !== null && settings.hasKey
+    const ready = hasKey && settings.model !== ''
+    // 面板上直接切换渠道/模型：立即落盘（Key 传空沿用已保存的），下次启动自动带出
+    async function applyPick(patch: {provider?: string, model?: string}) {
+        if (!settings) return
+        const next = {...settings, ...patch}
+        try {
+            await api.saveAiSettings(new AiSettings({
+                provider: next.provider, model: next.model, thinking: next.thinking,
+            }), '')
+            setSettings(next)
+        } catch (e) {
+            message.error(errMsg(e))
+        }
+    }
 
     return (
         <div style={{height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden'}}>
@@ -211,6 +225,8 @@ export default function AiPanel({target}: {target: AiTarget | null}) {
                 {msgs.length === 0 ? (
                     ready ? (
                         <Empty style={{marginTop: 96}} description="问点什么，比如：这几张表怎么关联查询？"/>
+                    ) : hasKey ? (
+                        <Empty style={{marginTop: 96}} description="在下方选择模型后即可开始对话"/>
                     ) : (
                         <div style={{marginTop: 96, textAlign: 'center'}}>
                             <Typography.Paragraph type="secondary">
@@ -225,29 +241,56 @@ export default function AiPanel({target}: {target: AiTarget | null}) {
                     msgs.map(m => <MsgView key={m.id} m={m} streaming={streaming && m.id === assistantIdRef.current}/>)
                 )}
             </div>
-            <div style={{padding: 8, borderTop: '1px solid var(--hairline)', background: 'var(--chrome-bg)'}}>
-                <Input.TextArea
-                    value={input}
-                    onChange={e => setInput(e.target.value)}
-                    autoSize={{minRows: 1, maxRows: 6}}
-                    placeholder={ready ? '输入问题，Enter 发送，Shift+Enter 换行' : '未配置 API Key'}
-                    disabled={!ready}
-                    onPressEnter={e => {
-                        if ((e.nativeEvent as KeyboardEvent).isComposing) return // 输入法组词中的回车不发送
-                        if (e.shiftKey) return
-                        e.preventDefault()
-                        void send()
-                    }}
-                />
-                <div style={{display: 'flex', justifyContent: 'flex-end', marginTop: 6}}>
-                    {streaming ? (
-                        <Button danger icon={<StopOutlined/>} onClick={stop}>停止</Button>
-                    ) : (
-                        <Button type="primary" icon={<SendOutlined/>} disabled={!input.trim() || !ready}
-                                onClick={() => void send()}>
-                            发送
-                        </Button>
-                    )}
+            <div style={{padding: 12, borderTop: '1px solid var(--hairline)', background: 'var(--chrome-bg)'}}>
+                <div className="ai-composer">
+                    <Input.TextArea
+                        variant="borderless"
+                        value={input}
+                        onChange={e => setInput(e.target.value)}
+                        autoSize={{minRows: 3, maxRows: 12}}
+                        style={{padding: '8px 10px 2px'}}
+                        placeholder={hasKey ? '输入问题，Enter 发送，Shift+Enter 换行' : '未配置 API Key，点右上角齿轮完成配置'}
+                        disabled={!hasKey}
+                        onPressEnter={e => {
+                            if ((e.nativeEvent as KeyboardEvent).isComposing) return // 输入法组词中的回车不发送
+                            if (e.shiftKey) return
+                            e.preventDefault()
+                            void send()
+                        }}
+                    />
+                    <div style={{display: 'flex', alignItems: 'center', gap: 2, padding: '2px 6px 6px 8px'}}>
+                        <Select
+                            size="small"
+                            variant="borderless"
+                            style={{width: 96}}
+                            value={settings?.provider || 'deepseek'}
+                            options={PROVIDER_OPTIONS}
+                            disabled={!hasKey}
+                            onChange={p => void applyPick({provider: p})}
+                        />
+                        <Select
+                            size="small"
+                            variant="borderless"
+                            showSearch
+                            style={{minWidth: 150, maxWidth: 220, flex: 'none'}}
+                            placeholder="选择模型"
+                            value={settings?.model || undefined}
+                            options={[...new Set([settings?.model, ...MODEL_OPTIONS].filter(Boolean))].map(m => ({value: m, label: m}))}
+                            disabled={!hasKey}
+                            onChange={m => void applyPick({model: m})}
+                        />
+                        <div style={{flex: 1}}/>
+                        {streaming ? (
+                            <Tooltip title="停止">
+                                <Button danger type="primary" icon={<StopOutlined/>} onClick={stop}/>
+                            </Tooltip>
+                        ) : (
+                            <Tooltip title={ready ? '发送' : '请先选择模型'}>
+                                <Button type="primary" icon={<ArrowUpOutlined/>}
+                                        disabled={!ready || !input.trim()} onClick={() => void send()}/>
+                            </Tooltip>
+                        )}
+                    </div>
                 </div>
             </div>
             <AiSettingsModal
