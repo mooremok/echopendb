@@ -1,4 +1,4 @@
-import {forwardRef, memo, useImperativeHandle, useMemo, useState} from 'react'
+import {forwardRef, memo, useEffect, useImperativeHandle, useMemo, useState} from 'react'
 import type {Key, MouseEvent} from 'react'
 import {App as AntApp, Button, Dropdown, Empty, Input, Tag, Tooltip, Tree} from 'antd'
 import type {DataNode, EventDataNode} from 'antd/es/tree'
@@ -155,6 +155,19 @@ const ObjectTree = memo(forwardRef<TreeHandle, Props>(function ObjectTree(
     const [expandedKeys, setExpandedKeys] = useState<string[]>([])
     const [search, setSearch] = useState('')
     const [menuState, setMenuState] = useState<{x: number; y: number; node: ObjNode} | null>(null)
+
+    // 右键菜单是受控 Dropdown + trigger=[]，这种组合 rc-dropdown 不注册外部点击监听，
+    // 点菜单外不会触发 onOpenChange(false)，这里自己补上
+    useEffect(() => {
+        if (menuState === null) return
+        const onDown = (e: globalThis.MouseEvent) => {
+            const t = e.target as HTMLElement | null
+            if (t && t.closest('.ant-dropdown')) return // 点在菜单内（子菜单等）不关
+            setMenuState(null)
+        }
+        document.addEventListener('mousedown', onDown)
+        return () => document.removeEventListener('mousedown', onDown)
+    }, [menuState])
 
     function setLoading(key: string, v: boolean) {
         setLoadingMap(prev => ({...prev, [key]: v}))

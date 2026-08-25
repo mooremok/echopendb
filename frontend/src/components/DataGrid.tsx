@@ -549,7 +549,7 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
                 title={editing ? `编辑 ${tableName} · ${columns[editing.ci]}` : ''}
                 okText="保存"
                 cancelText="取消"
-                width={560}
+                width={760}
                 onOk={() => void saveCellEdit()}
                 onCancel={() => setEditing(null)}
             >
@@ -566,7 +566,7 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
                 )}
                 <Input.TextArea
                     autoFocus
-                    autoSize={{minRows: 4, maxRows: 14}}
+                    autoSize={{minRows: 9, maxRows: 20}}
                     style={{fontFamily: 'var(--mono)'}}
                     value={editVal ?? ''}
                     disabled={editVal === null}
