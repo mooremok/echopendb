@@ -527,7 +527,7 @@ const AiPanel = forwardRef<AiPanelHandle, {target: AiTarget | null, onRunSQL?: (
                         variant="borderless"
                         value={input}
                         onChange={e => setInput(e.target.value)}
-                        autoSize={{minRows: 4, maxRows: 12}}
+                        autoSize={{minRows: 6, maxRows: 12}}
                         style={{padding: '8px 12px 2px'}}
                         placeholder={hasKey ? '输入问题，Enter 发送，Shift+Enter 换行' : '未配置 API Key，点右上角齿轮完成配置'}
                         disabled={!hasKey}
