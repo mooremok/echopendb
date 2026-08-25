@@ -56,40 +56,34 @@ input, textarea, pre, code, [contenteditable],
   text-overflow: ellipsis;
 }
 
-/* 左侧栏拖拽调宽手柄 */
-.sider-resizer {
+/* 分栏拖拽手柄：贴栏边缘 5px 热区（-r 右缘 / -l 左缘） */
+.pane-resizer {
   position: absolute;
   top: 0;
-  right: 0;
   width: 5px;
   height: 100%;
   cursor: col-resize;
   z-index: 10;
 }
 
-.sider-resizer:hover,
-.sider-resizer:active {
+.pane-resizer-r { right: 0; }
+.pane-resizer-l { left: 0; }
+
+.pane-resizer:hover,
+.pane-resizer:active {
   background: rgba(53, 116, 240, 0.45);
 }
 
-/* 拖拽调宽进行中：全局统一列宽光标并禁止选中文字 */
-body.sidebar-resizing,
-body.sidebar-resizing * {
+/* 拖拽进行中：统一光标、禁选中，内容挂起指针事件
+   （防 hover 态与滚动条浮现逐帧抖动；window 上的监听不受影响） */
+body.pane-resizing,
+body.pane-resizing * {
   cursor: col-resize !important;
   user-select: none !important;
 }
 
-/* 拖拽调宽的目标位置指示线：fixed + transform 移动，不触发布局 */
-.sider-resize-guide {
-  position: fixed;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 3px;
-  background: var(--primary);
-  z-index: 1000;
-  display: none;
-  pointer-events: none;
+body.pane-resizing * {
+  pointer-events: none !important;
 }
 
 /* 撑满高度的页签容器：antd Tabs 默认不自适应父级高度，需要把

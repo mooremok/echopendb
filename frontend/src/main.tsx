@@ -38,7 +38,7 @@ const deskTheme: ThemeConfig = {
         motionDurationSlow: '0.2s',
     },
     components: {
-        Layout: {siderBg: '#f6f7f9', headerBg: '#f6f7f9', bodyBg: '#f6f7f9'},
+        Layout: {headerBg: '#f6f7f9', bodyBg: '#f6f7f9'},
         Menu: {
             itemHeight: 30,
             itemMarginInline: 6,

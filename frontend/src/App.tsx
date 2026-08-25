@@ -16,12 +16,12 @@ import DbUserForm from './components/DbUserForm'
 import AiPanel from './components/AiPanel'
 import type {AiTarget} from './components/AiPanel'
 
-const {Sider, Content} = Layout
+const {Content} = Layout
 
-// 记住的侧栏宽度不合法时回默认值
-function loadSiderWidth(): number {
-    const v = Number(localStorage.getItem('siderWidth'))
-    return Number.isFinite(v) && v >= 220 && v <= 560 ? v : 320
+// 记住的分栏宽度不合法时回默认值
+function loadPaneWidth(key: string, min: number, max: number, def: number): number {
+    const v = Number(localStorage.getItem(key))
+    return Number.isFinite(v) && v >= min && v <= max ? v : def
 }
 
 interface TableTab extends TableTarget {
@@ -36,7 +36,8 @@ export default function App() {
     const [loadError, setLoadError] = useState<string | null>(null)
     const [modalOpen, setModalOpen] = useState(false)
     const [editing, setEditing] = useState<DataSource | null>(null)
-    const [siderWidth, setSiderWidth] = useState<number>(loadSiderWidth)
+    const [siderWidth, setSiderWidth] = useState(() => loadPaneWidth('siderWidth', 220, 560, 320))
+    const [aiWidth, setAiWidth] = useState(() => loadPaneWidth('aiWidth', 280, 640, 320))
     const [tableTabs, setTableTabs] = useState<TableTab[]>([])
     const [activeTab, setActiveTab] = useState('sql')
     const [createTarget, setCreateTarget] = useState<{ dsId: string; dbName: string } | null>(null)
@@ -47,41 +48,64 @@ export default function App() {
     const [wbTarget, setWbTarget] = useState<{dsId: string, dbName: string} | null>(null)
     const dbUserTarget = dbUserDs ? dataSources.find(d => d.id === dbUserDs) : undefined
 
-    // 拖拽调宽用「指示线 + 松手提交」：拖动期间只移动一条 transform 定位的竖线（零布局开销，
-    // 树/编辑器/结果表这些重 DOM 完全不动），松手才一次性改宽度、单次重排。
-    // 此前 live resize 每像素全量重排整个窗口，WebView2 下必然卡顿（业界同款问题均改用此方案）。
-    const guideRef = useRef<HTMLDivElement>(null)
+    // 分栏实时拖拽：顺滑的关键 = 拖动期间零 React 渲染，每帧只直改 aside 的 style.width
+    // （rAF 节流），树/编辑器/AI 面板交给浏览器原生布局实时重排，松手才提交 state + 持久化。
+    // 两个历史教训：antd Sider 内联 flex/min/max 三件套且带 transition: all，逐帧改宽会
+    // 变成追动画，所以这里必须用普通 aside；另外绝不能在 pointermove 里 setState（每帧
+    // 全应用重渲染，之前 live resize 卡顿的另一半原因）。
+    const leftPaneRef = useRef<HTMLElement>(null)
+    const rightPaneRef = useRef<HTMLElement>(null)
 
-    function startResize(e: ReactPointerEvent<HTMLDivElement>) {
+    function startPaneResize(
+        pane: HTMLElement | null,
+        base: number,
+        dir: 1 | -1,
+        min: number,
+        max: number,
+        commit: (w: number) => void,
+        e: ReactPointerEvent<HTMLDivElement>,
+    ) {
         e.preventDefault()
-        const guide = guideRef.current
-        if (!guide) return
+        if (!pane) return
         const startX = e.clientX
-        const startW = siderWidth
-        let lastW = startW
+        let lastW = base
         let raf = 0
-        document.body.classList.add('sidebar-resizing')
-        guide.style.display = 'block'
-        const place = () => {
+        document.body.classList.add('pane-resizing')
+        const apply = () => {
             raf = 0
-            guide.style.transform = `translateX(${lastW}px)`
+            pane.style.width = `${lastW}px`
         }
-        place()
         const move = (ev: globalThis.PointerEvent) => {
-            lastW = Math.min(560, Math.max(220, startW + ev.clientX - startX))
-            if (raf === 0) raf = requestAnimationFrame(place)
+            const w = Math.min(max, Math.max(min, base + dir * (ev.clientX - startX)))
+            if (w !== lastW) {
+                lastW = w
+                if (raf === 0) raf = requestAnimationFrame(apply)
+            }
         }
         const up = () => {
             window.removeEventListener('pointermove', move)
             window.removeEventListener('pointerup', up)
-            document.body.classList.remove('sidebar-resizing')
+            document.body.classList.remove('pane-resizing')
             if (raf !== 0) cancelAnimationFrame(raf)
-            guide.style.display = 'none'
-            setSiderWidth(lastW)
-            localStorage.setItem('siderWidth', String(lastW))
+            apply()
+            commit(lastW)
         }
         window.addEventListener('pointermove', move)
         window.addEventListener('pointerup', up)
+    }
+
+    const startLeftResize = (e: ReactPointerEvent<HTMLDivElement>) => {
+        startPaneResize(leftPaneRef.current, siderWidth, 1, 220, 560, w => {
+            setSiderWidth(w)
+            localStorage.setItem('siderWidth', String(w))
+        }, e)
+    }
+
+    const startRightResize = (e: ReactPointerEvent<HTMLDivElement>) => {
+        startPaneResize(rightPaneRef.current, aiWidth, -1, 280, 640, w => {
+            setAiWidth(w)
+            localStorage.setItem('aiWidth', String(w))
+        }, e)
     }
 
     const load = useCallback(async () => {
@@ -99,7 +123,7 @@ export default function App() {
     }, [load])
 
     // 传给 ObjectTree 的回调必须引用稳定（useCallback），否则 memo 失效，
-    // 拖拽侧栏时每帧都会连带整棵树重渲染
+    // App 每次重渲染都会连带整棵树重新渲染
     const handleDelete = useCallback(async (id: string) => {
         try {
             await api.deleteDataSource(id)
@@ -249,8 +273,10 @@ export default function App() {
 
     return (
         <Layout style={{height: '100vh'}}>
-            <Sider width={siderWidth} theme="light"
-                   style={{position: 'relative', borderRight: '1px solid var(--hairline)'}}>
+            <aside ref={leftPaneRef} style={{
+                width: siderWidth, flex: 'none', position: 'relative',
+                background: '#fff', borderRight: '1px solid var(--hairline)',
+            }}>
                 <div style={{height: '100%', display: 'flex', flexDirection: 'column'}}>
                     <div style={{
                         height: 40, flex: 'none', display: 'flex', alignItems: 'center', gap: 8,
@@ -279,9 +305,8 @@ export default function App() {
                         />
                     </div>
                 </div>
-                <div className="sider-resizer" onPointerDown={startResize}/>
-                <div ref={guideRef} className="sider-resize-guide"/>
-            </Sider>
+                <div className="pane-resizer pane-resizer-r" onPointerDown={startLeftResize}/>
+            </aside>
             <Content style={{overflow: 'hidden', background: 'var(--chrome-bg)', padding: 0, minHeight: 0}}>
                 <Tabs
                     className="main-tabs fill-tabs"
@@ -322,9 +347,13 @@ export default function App() {
                     ]}
                 />
             </Content>
-            <Sider width={320} theme="light" style={{borderLeft: '1px solid var(--hairline)', overflow: 'hidden'}}>
+            <aside ref={rightPaneRef} style={{
+                width: aiWidth, flex: 'none', position: 'relative',
+                background: '#fff', borderLeft: '1px solid var(--hairline)', overflow: 'hidden',
+            }}>
                 <AiPanel target={aiTarget}/>
-            </Sider>
+                <div className="pane-resizer pane-resizer-l" onPointerDown={startRightResize}/>
+            </aside>
             <DataSourceModal
                 open={modalOpen}
                 initial={editing}
