@@ -7,6 +7,8 @@ import SqlEditor from './SqlEditor'
 export interface WorkbenchHandle {
     // 对象树右键「生成 SQL」入口：切换执行目标并填入模板
     applyTemplate: (dsId: string, dbName: string, table: string, kind: SQLKind) => void
+    // AI 面板「执行」入口：在指定目标上执行并把结果落进本工作台的结果页签
+    runSQL: (dsId: string, dbName: string, sql: string) => void
 }
 
 interface Props {
@@ -83,14 +85,11 @@ const Workbench = forwardRef<WorkbenchHandle, Props>(function Workbench({dataSou
         }
     }, [target?.dsId, target?.dbName])
 
-    const handleRun = useCallback(async (sqlText: string) => {
-        if (!target) {
-            message.warning('请先选择数据源')
-            return
-        }
+    // 执行主体：结果落进本工作台的结果页签，错误优先定位（applyTemplate/编辑器/AI 面板共用）
+    const execWith = useCallback(async (dsId: string, dbName: string, sqlText: string) => {
         setRunning(true)
         try {
-            const rs = await api.executeSQL(target.dsId, target.dbName, sqlText)
+            const rs = await api.executeSQL(dsId, dbName, sqlText)
             setResults(rs)
             const firstError = rs.findIndex(r => r.error)
             setActiveKey(String(firstError >= 0 ? firstError : rs.length - 1))
@@ -99,7 +98,21 @@ const Workbench = forwardRef<WorkbenchHandle, Props>(function Workbench({dataSou
         } finally {
             setRunning(false)
         }
-    }, [target, message])
+    }, [message])
+
+    const handleRun = useCallback(async (sqlText: string) => {
+        if (!target) {
+            message.warning('请先选择数据源')
+            return
+        }
+        await execWith(target.dsId, target.dbName, sqlText)
+    }, [target, execWith])
+
+    // AI 面板带来的目标可能与工作台当前目标不同：先对齐目标下拉，再在指定目标上执行
+    const runSQL = useCallback((dsId: string, dbName: string, sql: string) => {
+        setTarget(prev => (prev?.dsId === dsId && prev.dbName === dbName ? prev : {dsId, dbName}))
+        void execWith(dsId, dbName, sql)
+    }, [execWith])
 
     const applyTemplate = useCallback(async (dsId: string, dbName: string, table: string, kind: SQLKind) => {
         setTarget(prev => prev && prev.dsId === dsId && prev.dbName === dbName ? prev : {dsId, dbName})
@@ -116,7 +129,7 @@ const Workbench = forwardRef<WorkbenchHandle, Props>(function Workbench({dataSou
         setDoc(buildSQL(kind, table, mysqlDialect, cols))
     }, [dataSources, message])
 
-    useImperativeHandle(ref, () => ({applyTemplate}), [applyTemplate])
+    useImperativeHandle(ref, () => ({applyTemplate, runSQL}), [applyTemplate, runSQL])
 
     if (dataSources.length === 0) {
         return <Empty style={{marginTop: 96}} description="先在左侧新建数据源，再使用 SQL 工作台"/>

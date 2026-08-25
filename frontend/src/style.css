@@ -370,10 +370,18 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; }
     font-family: var(--font-mono);
     margin: 0;
 }
-.ai-copy {
+/* 代码块右上操作条：复制 + 执行（SQL 块），悬停浮现 */
+.ai-pre-bar {
     position: absolute;
     top: 6px;
     right: 6px;
+    display: flex;
+    gap: 6px;
+    opacity: 0;
+    transition: opacity var(--dur-1);
+}
+.ai-pre:hover .ai-pre-bar { opacity: 1; }
+.ai-copy {
     border: 1px solid var(--border-strong);
     background: var(--bg-card);
     color: var(--text-2);
@@ -381,11 +389,10 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; }
     font-size: 12px;
     padding: 1px 8px;
     cursor: pointer;
-    opacity: 0;
-    transition: opacity var(--dur-1);
+    transition: color var(--dur-1), border-color var(--dur-1);
 }
-.ai-pre:hover .ai-copy { opacity: 1; }
-.ai-copy:hover { color: var(--text-1); }
+.ai-copy:hover { color: var(--text-1); border-color: var(--text-3); }
+.ai-copy:active { transform: scale(.97); }
 
 /* ---- AI 思考展示（仿 ZCode）：caret + 大脑 + 标题，收起时走马灯行 + 菊花 ---- */
 .rs-block { margin: 4px 0; }

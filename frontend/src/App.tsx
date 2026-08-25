@@ -265,12 +265,18 @@ export default function App() {
     const aiTarget: AiTarget | null = activeTableTab
         ? {
             dsId: activeTableTab.dsId,
+            dsName: dataSources.find(d => d.id === activeTableTab.dsId)?.name ?? activeTableTab.dsId,
             dbName: activeTableTab.dbName,
             tableName: activeTableTab.tableName,
             mysql: mysqlOf(activeTableTab.dsId),
         }
         : wbTarget
-            ? {...wbTarget, tableName: null, mysql: mysqlOf(wbTarget.dsId)}
+            ? {
+                ...wbTarget,
+                dsName: dataSources.find(d => d.id === wbTarget.dsId)?.name ?? wbTarget.dsId,
+                tableName: null,
+                mysql: mysqlOf(wbTarget.dsId),
+            }
             : null
 
     // antd Layout 默认纵向排列，横向三栏原本靠 Sider 注册触发 has-sider 切换；换普通 aside 后需显式 row
@@ -363,7 +369,12 @@ export default function App() {
                 width: aiWidth, flex: 'none', position: 'relative',
                 background: 'var(--bg-panel)', borderLeft: '1px solid var(--border)', overflow: 'hidden',
             }}>
-                <AiPanel target={aiTarget}/>
+                <AiPanel target={aiTarget} onRunSQL={sql => {
+                    if (!aiTarget) return
+                    // 结果落到 SQL 工作台：切过去并把执行目标对齐到 AI 用的目标
+                    setActiveTab('sql')
+                    workbenchRef.current?.runSQL(aiTarget.dsId, aiTarget.dbName, sql)
+                }}/>
                 <div className="pane-resizer pane-resizer-l" onPointerDown={startRightResize}/>
             </aside>
             <DataSourceModal

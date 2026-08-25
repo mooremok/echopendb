@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState} from 'react'
+import {isValidElement, useEffect, useRef, useState} from 'react'
 import type {ReactNode} from 'react'
 import {Alert, App as AntApp, Button, Empty, Input, Select, Spin, Tooltip, Typography} from 'antd'
 import {ClearOutlined, ArrowUpOutlined, RobotOutlined, RightOutlined, StopOutlined, SettingOutlined} from '@ant-design/icons'
@@ -10,6 +10,7 @@ import AiSettingsModal, {MODEL_OPTIONS, PROVIDER_OPTIONS} from './AiSettingsModa
 // AI 面板的表上下文：跟随当前活跃页签（表页签带表名，SQL 工作台只带数据源/库）
 export interface AiTarget {
     dsId: string
+    dsName: string
     dbName: string
     tableName: string | null
     mysql: boolean
@@ -32,8 +33,8 @@ interface AiChunk {
     error?: string
 }
 
-export default function AiPanel({target}: {target: AiTarget | null}) {
-    const {message} = AntApp.useApp()
+export default function AiPanel({target, onRunSQL}: {target: AiTarget | null, onRunSQL?: (sql: string) => void}) {
+    const {message, modal} = AntApp.useApp()
     const [settings, setSettings] = useState<AiSettings | null>(null)
     const [skills, setSkills] = useState<AiSkill[]>([])
     const [settingsOpen, setSettingsOpen] = useState(false)
@@ -175,6 +176,36 @@ export default function AiPanel({target}: {target: AiTarget | null}) {
 
     const hasKey = settings !== null && settings.hasKey
     const ready = hasKey && settings.model !== ''
+
+    // SQL 代码块的「执行」：确认窗展示语句 + 目标库表，写操作给重要提示，确认后落到 SQL 工作台
+    function openSqlConfirm(sql: string) {
+        if (!target) return
+        const info = sqlWriteInfo(sql)
+        const tables = sqlTables(sql)
+        modal.confirm({
+            title: info.write ? '确认执行写操作语句？' : '在 SQL 工作台执行这条语句？',
+            width: 640,
+            content: (
+                <div style={{display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4}}>
+                    <Typography.Text type="secondary" style={{fontSize: 12}}>
+                        数据源 {target.dsName} · 库 {target.dbName || '（未选）'}
+                        {target.tableName ? ` · 当前表 ${target.tableName}` : ''}
+                        {tables.length > 0 ? ` · 识别到表：${tables.join('、')}` : ''}
+                        {info.kinds.length > 1 ? ` · 共 ${info.kinds.length} 条语句（${info.kinds.join(' / ')}）` : ''}
+                    </Typography.Text>
+                    {info.write && (
+                        <Alert type="warning" showIcon
+                               message="该语句包含写操作（INSERT / UPDATE / DELETE / DDL 等），可能修改数据或表结构；多语句执行时中途失败，已执行的部分不会回滚。请先确认影响范围。"/>
+                    )}
+                    <pre className="sql-preview">{sql}</pre>
+                </div>
+            ),
+            okText: '执行',
+            okButtonProps: info.write ? {danger: true} : undefined,
+            cancelText: '取消',
+            onOk: () => onRunSQL?.(sql),
+        })
+    }
     // 面板上直接切换渠道/模型：立即落盘（Key 传空沿用已保存的），下次启动自动带出
     async function applyPick(patch: {provider?: string, model?: string}) {
         if (!settings) return
@@ -238,7 +269,8 @@ export default function AiPanel({target}: {target: AiTarget | null}) {
                         </div>
                     )
                 ) : (
-                    msgs.map(m => <MsgView key={m.id} m={m} streaming={streaming && m.id === assistantIdRef.current}/>)
+                    msgs.map(m => <MsgView key={m.id} m={m} streaming={streaming && m.id === assistantIdRef.current}
+                                           onRunSQL={target ? openSqlConfirm : undefined}/>)
                 )}
             </div>
             <div style={{padding: 12, borderTop: '1px solid var(--hairline)', background: 'var(--chrome-bg)'}}>
@@ -304,7 +336,7 @@ export default function AiPanel({target}: {target: AiTarget | null}) {
     )
 }
 
-function MsgView({m, streaming}: {m: ChatMsg, streaming: boolean}) {
+function MsgView({m, streaming, onRunSQL}: {m: ChatMsg, streaming: boolean, onRunSQL?: (sql: string) => void}) {
     if (m.role === 'user') {
         return (
             <div style={{display: 'flex', justifyContent: 'flex-end', margin: '8px 0'}}>
@@ -316,7 +348,7 @@ function MsgView({m, streaming}: {m: ChatMsg, streaming: boolean}) {
         <div style={{margin: '8px 0'}}>
             {/* DeepSeek 先思考后正文：正文开始到达即视思考结束（菊花停、文案定格为思考过程） */}
             {m.reasoning && <ReasoningBlock text={m.reasoning} active={streaming && m.content === ''}/>}
-            {m.content !== '' && <Markdown text={m.content}/>}
+            {m.content !== '' && <Markdown text={m.content} onRunSQL={onRunSQL}/>}
             {streaming && m.content === '' && !m.reasoning && <Spin size="small" style={{margin: '4px 0'}}/>}
             {m.error && <Alert type="error" showIcon message={m.error} style={{marginTop: 4}}/>}
         </div>
@@ -348,6 +380,34 @@ function tickerLine(text: string): string {
 interface TickLine {
     id: number
     text: string
+}
+
+// ===== SQL 代码块「执行」前的确认信息 =====
+// 语句分类：按分号拆条、剥掉前导注释取首关键词；只读 = SELECT/SHOW/EXPLAIN/DESC/WITH。
+// ponytail: 正则启发式而非完整解析器——字符串字面量里出现分号会误拆、CTE 后跟写操作的
+// 组合会误判为只读；升级路径 = 后端按方言做真正的语句切分与分类。
+const READONLY_SQL = new Set(['select', 'show', 'explain', 'desc', 'describe', 'with'])
+function sqlWriteInfo(sql: string): {write: boolean, kinds: string[]} {
+    const kinds: string[] = []
+    let write = false
+    for (const raw of sql.split(';')) {
+        const s = raw.replace(/^(--[^\n]*\n|\/\*[\s\S]*?\*\/|\s)+/i, '').trim()
+        const kw = (s.match(/^[a-zA-Z]+/)?.[0] ?? '').toLowerCase()
+        if (!kw) continue
+        kinds.push(kw.toUpperCase())
+        if (!READONLY_SQL.has(kw)) write = true
+    }
+    return {write, kinds}
+}
+
+// 尽力识别涉及表：FROM/JOIN/INTO/UPDATE/TABLE 后的标识符，支持 库.表 两段
+// （引号名可含空格），取表名一段；子查询的 "(" 不匹配，天然不误报
+function sqlTables(sql: string): string[] {
+    const id = '(?:[`"\\[]([\\w $]+)[\\]`"]|([\\w$]+))'
+    const re = new RegExp('\\b(?:from|join|into|update|table)\\s+' + id + '(?:\\s*\\.\\s*' + id + ')?', 'gi')
+    const out = new Set<string>()
+    for (const m of sql.matchAll(re)) out.add(m[3] ?? m[4] ?? m[1] ?? m[2])
+    return [...out].slice(0, 8)
 }
 
 // 思考展示（仿 ZCode）：收起态 = caret + 大脑 + 标题（思考中…/思考过程）+ 单行滚动刷新的
@@ -406,31 +466,39 @@ function ReasoningBlock({text, active}: {text: string, active: boolean}) {
     )
 }
 
-// AI 输出的 Markdown 渲染；代码块带复制按钮（SQL 复制是高频动作）
-function Markdown({text}: {text: string}) {
+// AI 输出的 Markdown 渲染；代码块带复制按钮（SQL 复制是高频动作）、sql 块再带执行按钮
+function Markdown({text, onRunSQL}: {text: string, onRunSQL?: (sql: string) => void}) {
     return (
         <div className="ai-md">
-            <ReactMarkdown remarkPlugins={[remarkGfm]} components={{pre: PreBlock}}>
+            <ReactMarkdown remarkPlugins={[remarkGfm]} components={{pre: props => <PreBlock {...props} onRunSQL={onRunSQL}/>}}>
                 {text}
             </ReactMarkdown>
         </div>
     )
 }
 
-function PreBlock({children}: {children?: ReactNode}) {
+function PreBlock({children, onRunSQL}: {children?: ReactNode, onRunSQL?: (sql: string) => void}) {
     const ref = useRef<HTMLPreElement>(null)
     const [copied, setCopied] = useState(false)
+    // react-markdown 给 ```sql 的 code 元素挂 language-sql 类，据此只给 SQL 块加执行按钮
+    const isSql = isValidElement<{className?: string}>(children)
+        && (children.props.className ?? '').includes('language-sql')
     return (
         <div className="ai-pre">
-            <button
-                className="ai-copy"
-                onClick={() => {
-                    void navigator.clipboard.writeText(ref.current?.innerText ?? '').then(() => {
-                        setCopied(true)
-                        setTimeout(() => setCopied(false), 1500)
-                    })
-                }}
-            >{copied ? '已复制' : '复制'}</button>
+            <div className="ai-pre-bar">
+                <button
+                    className="ai-copy"
+                    onClick={() => {
+                        void navigator.clipboard.writeText(ref.current?.innerText ?? '').then(() => {
+                            setCopied(true)
+                            setTimeout(() => setCopied(false), 1500)
+                        })
+                    }}
+                >{copied ? '已复制' : '复制'}</button>
+                {isSql && onRunSQL && (
+                    <button className="ai-copy" onClick={() => onRunSQL(ref.current?.innerText ?? '')}>执行</button>
+                )}
+            </div>
             <pre ref={ref}>{children}</pre>
         </div>
     )
