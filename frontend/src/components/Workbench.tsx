@@ -28,18 +28,43 @@ interface Target {
     dbName: string
 }
 
+// 工作台状态的本地持久化（自动保存/自动恢复）。存 localStorage（与面板宽度同一先例），
+// 结果集过大写爆配额时降级只保 SQL 文本与目标
+const WB_KEY = 'workbenchState.v1'
+interface WbSaved {
+    v: 1
+    doc: string
+    target: Target | null
+    results: StmtResult[] | null
+    execTarget: Target | null
+    activeKey: string
+}
+
+function loadWbState(): Partial<WbSaved> {
+    try {
+        const s = localStorage.getItem(WB_KEY)
+        const parsed = s ? JSON.parse(s) as Partial<WbSaved> : null
+        return parsed && parsed.v === 1 ? parsed : {}
+    } catch {
+        return {}
+    }
+}
+
 // 中部 SQL 工作台：上方编辑器，下方结果多页签（每条语句一个页签）
 const Workbench = forwardRef<WorkbenchHandle, Props>(function Workbench({dataSources, onTargetChange}, ref) {
     const {message} = AntApp.useApp()
-    const [target, setTarget] = useState<Target | null>(null)
+    // 启动恢复上次的工作台：SQL 文本、目标、执行结果（数据源被删/库不在时由下方
+    // 两个 effect 自动回退到第一个数据源/第一个库，无需在这里校验）
+    const saved = useRef(loadWbState()).current
+    const [target, setTarget] = useState<Target | null>(saved.target ?? null)
     const [dbOptions, setDbOptions] = useState<string[]>([])
-    const [doc, setDoc] = useState('')
-    const [results, setResults] = useState<StmtResult[] | null>(null)
+    const [doc, setDoc] = useState(saved.doc ?? '')
+    const [results, setResults] = useState<StmtResult[] | null>(saved.results ?? null)
     // 结果对应的执行目标：改值/重跑都以它为准。用户执行后可能切换下方拉选别的数据源，
     // 此时旧结果页仍显示着，按当前下拉去定位会打错库
-    const [execTarget, setExecTarget] = useState<Target | null>(null)
+    const [execTarget, setExecTarget] = useState<Target | null>(saved.execTarget ?? null)
     const [running, setRunning] = useState(false)
-    const [activeKey, setActiveKey] = useState('0')
+    const [activeKey, setActiveKey] = useState(saved.activeKey ?? '0')
     // SQL 编辑器补全 schema：表名 → 列名列表
     const [sqlSchema, setSqlSchema] = useState<Record<string, string[]>>({})
     // 右键收藏的待确认草稿（FavEditModal 里解析预填表）；导入面板开关。
@@ -54,6 +79,24 @@ const Workbench = forwardRef<WorkbenchHandle, Props>(function Workbench({dataSou
     useEffect(() => {
         onTargetChange?.(target ?? null)
     }, [target, onTargetChange])
+
+    // 自动落盘：状态变化防抖 800ms 写 localStorage；结果集过大写爆配额时
+    // 降级只保 SQL 文本与目标，仍失败（极端）只能放弃本次
+    useEffect(() => {
+        const t = setTimeout(() => {
+            const base = {v: 1 as const, doc, target, results, execTarget, activeKey}
+            try {
+                localStorage.setItem(WB_KEY, JSON.stringify(base))
+            } catch {
+                try {
+                    localStorage.setItem(WB_KEY, JSON.stringify({...base, results: null, execTarget: null, activeKey: '0'}))
+                } catch {
+                    // 放弃：下次状态变化会再试
+                }
+            }
+        }, 800)
+        return () => clearTimeout(t)
+    }, [doc, target, results, execTarget, activeKey])
 
     // 默认选第一个数据源；所选数据源被删则重置
     useEffect(() => {
