@@ -1,6 +1,7 @@
 <svg width="480" height="140" viewBox="0 0 480 140" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <!-- 配色对齐设计规范：底色为唯一强调色 #5B7CF5（去掉原靛蓝→青色渐变），文字为暖黑 #1B1A17 -->
-  <rect x="10" y="10" width="120" height="120" rx="30" fill="#5B7CF5"/>
+  <!-- 配色对齐设计规范：底色为唯一强调色 #5B7CF5（去掉原靛蓝→青色渐变），文字为暖黑 #1B1A17。
+       圆角方块用 path 而非 rect+rx：两者在浏览器渲染一致，但 build/icongen 的 oksvg 光栅化器不支持 rx -->
+  <path d="M40 10 H100 A30 30 0 0 1 130 40 V100 A30 30 0 0 1 100 130 H40 A30 30 0 0 1 10 100 V40 A30 30 0 0 1 40 10 Z" fill="#5B7CF5"/>
   <path d="M22 44 V90 A22 7.5 0 0 0 66 90 V44 Z" fill="#FFFFFF" fill-opacity="0.16" stroke="#FFFFFF" stroke-width="2"/>
   <ellipse cx="44" cy="44" rx="22" ry="7.5" fill="#FFFFFF"/>
   <path d="M22 62 A22 7.5 0 0 0 66 62" fill="none" stroke="#FFFFFF" stroke-width="2" opacity="0.7"/>
