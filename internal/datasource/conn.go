@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"net/url"
 	"time"
 )
 
@@ -16,9 +15,10 @@ func errField(name string) error {
 func (ds *DataSource) dsn(database string) string {
 	switch ds.Type {
 	case TypeMySQL:
-		return fmt.Sprintf("%s:%s@tcp(%s:%d)/%s?charset=utf8mb4&parseTime=true&loc=%s",
-			ds.User, ds.Password, ds.Host, ds.Port, database,
-			url.QueryEscape("Local"))
+		// 不开 parseTime：DATE/DATETIME/TIMESTAMP 会变成 time.Time、TIME 变成纳秒数，
+		// JSON 过桥后就不复库内存储格式（数据网格显示与时间编辑器都靠原样字符串）
+		return fmt.Sprintf("%s:%s@tcp(%s:%d)/%s?charset=utf8mb4",
+			ds.User, ds.Password, ds.Host, ds.Port, database)
 	default:
 		// modernc.org/sqlite：文件不存在时打开即新建
 		return "file:" + ds.Path

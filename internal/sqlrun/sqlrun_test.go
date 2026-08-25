@@ -155,7 +155,7 @@ func TestRunMySQL(t *testing.T) {
 	if err != nil || port <= 0 {
 		t.Fatalf("ECHOPENDB_TEST_MYSQL_PORT 非法")
 	}
-	dsn := fmt.Sprintf("%s:%s@tcp(%s:%d)/%s?charset=utf8mb4&parseTime=true&loc=Local",
+	dsn := fmt.Sprintf("%s:%s@tcp(%s:%d)/%s?charset=utf8mb4",
 		os.Getenv("ECHOPENDB_TEST_MYSQL_USER"), os.Getenv("ECHOPENDB_TEST_MYSQL_PASSWORD"),
 		host, port, os.Getenv("ECHOPENDB_TEST_MYSQL_DB"))
 	db, err := sql.Open("mysql", dsn)
@@ -166,9 +166,12 @@ func TestRunMySQL(t *testing.T) {
 
 	results := Run(db, `
 		DROP TABLE IF EXISTS _sqlrun_check;
-		CREATE TABLE _sqlrun_check (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(50));
-		INSERT INTO _sqlrun_check (name) VALUES ('a'), ('中文;分号');
-		SELECT id, name FROM _sqlrun_check ORDER BY id;
+		CREATE TABLE _sqlrun_check (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(50),
+			d DATE, dt DATETIME, tm TIME);
+		INSERT INTO _sqlrun_check (name, d, dt, tm)
+			VALUES ('a', '2026-08-25', '2026-08-25 10:30:00', '10:30:00'),
+			       ('中文;分号', NULL, NULL, NULL);
+		SELECT id, name, d, dt, tm FROM _sqlrun_check ORDER BY id;
 		SHOW TABLES LIKE '_sqlrun_check';
 		INSERT INTO no_such_table_x VALUES (1);
 		SELECT 1;
@@ -185,8 +188,17 @@ func TestRunMySQL(t *testing.T) {
 	if results[2].Affected != 2 || results[2].LastInsertID != 1 {
 		t.Fatalf("插入结果不符: %+v", results[2])
 	}
-	if len(results[3].Rows) != 2 || results[3].Rows[1][1] != "中文;分号" {
-		t.Fatalf("查询数据不符: %+v", results[3].Rows)
+	sel := results[3]
+	if len(sel.Rows) != 2 || sel.Rows[1][1] != "中文;分号" {
+		t.Fatalf("查询数据不符: %+v", sel.Rows)
+	}
+	// 时间值必须以库内存储格式原样过桥（数据网格显示与时间编辑器分派都依赖），
+	// NULL 保持 nil（JSON null）
+	if sel.Rows[0][2] != "2026-08-25" || sel.Rows[0][3] != "2026-08-25 10:30:00" || sel.Rows[0][4] != "10:30:00" {
+		t.Fatalf("时间值应原样字符串返回: %+v", sel.Rows[0])
+	}
+	if sel.Rows[1][2] != nil || sel.Rows[1][3] != nil || sel.Rows[1][4] != nil {
+		t.Fatalf("NULL 应为 nil: %+v", sel.Rows[1])
 	}
 	if len(results[4].Columns) != 1 || len(results[4].Rows) != 1 || results[4].Rows[0][0] != "_sqlrun_check" {
 		t.Fatalf("SHOW TABLES 结果不符: %+v", results[4])
