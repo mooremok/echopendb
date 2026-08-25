@@ -15,9 +15,9 @@ html, body, #root {
   --bg-panel: #2b2b2b;
   --bg-card: #201E1B;
   --bg-inset: #171513;
-  /* 输入面/选中面/禁用面/发送键状态色（暗色规范灰阶：
-     输入 #2b2b2b、侧栏选中 #414141、选中但禁用 #3c332c、禁用前景 #959595） */
-  --bg-input: #2b2b2b;
+  /* 输入面/选中面/禁用面/发送键状态色（暗色规范灰阶，输入面比面板亮一档：
+     控件在卡片/模态上要明确浮出，#333 仍低于选中 #414141） */
+  --bg-input: #333333;
   --bg-input-off: #3c332c;
   --bg-sel: #414141;
   --send-off: #959595;
@@ -26,6 +26,7 @@ html, body, #root {
   --bg-active: rgba(255, 255, 255, .09);
   --border: rgba(255, 255, 255, .08);
   --border-strong: rgba(255, 255, 255, .14);
+  --border-input: rgba(255, 255, 255, .24); /* 控件描边：比普通边框亮一档，输入面描得出形 */
   --text-1: #FFFFFF;
   --text-2: #A3A09A;
   --text-3: #6F6B64;
@@ -86,6 +87,7 @@ html, body, #root {
   --bg-active: rgba(0, 0, 0, .08);
   --border: rgba(0, 0, 0, .09);
   --border-strong: rgba(0, 0, 0, .16);
+  --border-input: rgba(0, 0, 0, .16); /* 亮色控件描边与普通边框同级，视觉不变 */
   --text-1: #1B1A17;
   --text-2: #5A5751;
   --text-3: #8E8A83;
@@ -389,12 +391,24 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; }
   outline: none !important;
 }
 
-/* ---- 输入面：antd 输入框/下拉选择统一走输入令牌，禁用态换禁用面 ---- */
-body .ant-input { background-color: var(--bg-input); }
+/* ---- 输入面：antd 输入框/数字框/日期时间选择器/下拉选择统一走输入令牌，禁用态换禁用面。
+   InputNumber 与 DatePicker/TimePicker 的根类不是 .ant-input，不列进来就走容器底色，
+   暗色下与模态窗/卡片同色隐形（单元格编辑窗里最明显） ---- */
+body .ant-input,
+body .ant-input-number,
+body .ant-picker { background-color: var(--bg-input); }
 body .ant-input:disabled,
-body .ant-input-disabled { background-color: var(--bg-input-off); }
+body .ant-input-disabled,
+body .ant-input-number-disabled,
+body .ant-picker-disabled { background-color: var(--bg-input-off); }
 body .ant-select:not(.ant-select-disabled) .ant-select-selector { background-color: var(--bg-input); }
 body .ant-select-disabled .ant-select-selector { background-color: var(--bg-input-off); }
+/* 控件描边亮一档（--border-input）：即使底色相近也描得出形；borderless 输入保持无描边 */
+body .ant-input,
+body .ant-input-number,
+body .ant-picker,
+body .ant-select:not(.ant-select-disabled) .ant-select-selector { border-color: var(--border-input); }
+body .ant-input-borderless { border-color: transparent; }
 
 /* ---- 暗色主色纯白的两处例外：antd 把下面部件写死 colorWhite，白底上会隐形，换成墨色 ---- */
 /* 复选框对勾/半选横条（border-color 写死 colorWhite） */

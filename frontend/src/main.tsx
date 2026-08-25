@@ -30,8 +30,8 @@ const surface = {
         textOnAccent: '#161616',
         text: '#FFFFFF', text2: '#A3A09A', text3: '#6F6B64',
         border: 'rgba(255, 255, 255, 0.14)', border2: 'rgba(255, 255, 255, 0.08)',
-        layout: '#161616', container: '#201E1B',
-        controlOutline: 'rgba(255, 255, 255, 0.16)',
+        layout: '#161616', container: '#201E1B', elevated: '#2b2b2b',
+        controlOutline: 'rgba(255, 255, 255, 0.20)',
         boxShadowSecondary: '0 0 0 1px rgba(255, 255, 255, 0.08), 0 8px 28px rgba(0, 0, 0, 0.45)',
         tableHeaderBg: '#171513', tableHeaderColor: '#A3A09A', tableBorder: 'rgba(255, 255, 255, 0.06)',
         rowHoverBg: 'rgba(255, 255, 255, 0.05)',
@@ -43,7 +43,7 @@ const surface = {
         textOnAccent: '#FFFFFF',
         text: '#1B1A17', text2: '#5A5751', text3: '#8E8A83',
         border: 'rgba(0, 0, 0, 0.16)', border2: 'rgba(0, 0, 0, 0.09)',
-        layout: '#FAF9F7', container: '#FFFFFF',
+        layout: '#FAF9F7', container: '#FFFFFF', elevated: '#FFFFFF',
         controlOutline: 'rgba(91, 124, 245, 0.10)',
         boxShadowSecondary: '0 0 0 1px rgba(0, 0, 0, 0.07), 0 10px 32px rgba(0, 0, 0, 0.14)',
         tableHeaderBg: '#F5F3EF', tableHeaderColor: '#5A5751', tableBorder: 'rgba(0, 0, 0, 0.06)',
@@ -72,7 +72,8 @@ function deskTheme(mode: 'dark' | 'light'): ThemeConfig {
             colorBorderSecondary: s.border2,
             colorBgLayout: s.layout,
             colorBgContainer: s.container,
-            colorBgElevated: s.container,
+            // 弹层（下拉/日期面板/Tooltip）暗色下比模态窗亮一档：同色会贴在一起分不出层次
+            colorBgElevated: s.elevated,
             fontSize: 13,
             borderRadius: 6,
             fontFamily: FONT_UI,
@@ -109,7 +110,7 @@ function deskTheme(mode: 'dark' | 'light'): ThemeConfig {
                 directoryNodeSelectedColor: s.text,
             },
             Button: {fontWeight: 500, primaryShadow: 'none', defaultShadow: 'none', dangerShadow: 'none'},
-            Modal: {titleFontSize: 14},
+            Modal: {titleFontSize: 14, contentBg: s.container}, // 模态窗钉在容器色，弹层（elevated）在其上才分得出层次
         },
     }
 }
