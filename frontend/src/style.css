@@ -174,14 +174,21 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; }
 }
 
 /* ---- AI 面板 ---- */
-/* 输入卡：大号无边框输入区 + 底部工具行（渠道/模型/发送），聚焦时描边跟主色 */
+/* 输入卡：大号无边框输入区 + 底部工具行（渠道/模型/发送）。
+   聚焦不换任何样式——光标本身就是焦点指示，卡片描边保持静止；
+   卡内输入/下拉也不画 antd 聚焦光圈，否则与卡片描边叠出多层框 */
 .ai-composer {
   background: #fff;
   border: 1px solid var(--border);
   border-radius: 10px;
-  transition: border-color 0.15s;
 }
-.ai-composer:focus-within { border-color: var(--primary); }
+.ai-composer .ant-input:focus,
+.ai-composer .ant-input-focused,
+.ai-composer .ant-select:focus,
+.ai-composer .ant-select-focused .ant-select-selector {
+  box-shadow: none !important;
+  outline: none !important;
+}
 .ai-bubble-user {
     background: #e9effd;
     border-radius: 10px;
