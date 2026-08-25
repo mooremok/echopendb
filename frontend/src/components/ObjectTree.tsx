@@ -399,6 +399,7 @@ const ObjectTree = memo(forwardRef<TreeHandle, Props>(function ObjectTree(
                 menu={{
                     items: menuState ? menuItemsFor(menuState.node) : [],
                     onClick: ({key}) => {
+                        void writeClientLog(`[menu] onClick key=${String(key)} menuState=${menuState === null ? 'null' : menuState.node.meta.kind}`)
                         if (menuState) handleMenuAction(String(key), menuState.node)
                     },
                 }}
