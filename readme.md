@@ -1,4 +1,4 @@
-<h1><img src="logo.png" width="30" align="middle" alt="EchoPenDB"/> EchoPenDB</h1>
+<h1><img src="assets/logo.png" width="30" align="middle" alt="EchoPenDB"/> EchoPenDB</h1>
 
 **开源跨平台数据库管理工具 —— MySQL / SQLite，内置 AI 助手。**
 
@@ -8,7 +8,7 @@ EchoPenDB 是一个轻量级桌面 GUI 数据库客户端：左侧对象树浏�
 
 [![version](https://img.shields.io/badge/version-0.1-8957e5)](https://github.com/mooremok/echopendb) ![Wails](https://img.shields.io/badge/Wails-v2.15-00b4d6) ![Go](https://img.shields.io/badge/Go-1.25-43853d) ![React](https://img.shields.io/badge/React-19-149eca) ![Ant_Design](https://img.shields.io/badge/Ant_Design-6-1677ff) ![SQLite](https://img.shields.io/badge/SQLite-纯Go驱动免CGO-044a64) [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
-<!-- TODO: 补一张主界面截图（三栏布局全貌）放这里 -->
+![主界面](assets/index.png)
 
 ## 功能特性
 
@@ -69,6 +69,8 @@ EchoPenDB 是一个轻量级桌面 GUI 数据库客户端：左侧对象树浏�
 - 三栏布局（对象树 / 工作区 / AI 面板），左右分栏宽度拖拽调整并记忆
 - 亮 / 暗双主题，全量 CSS 令牌驱动，跟随切换
 - AI 聊天记录、SQL 收藏、技能、工作台状态全部本地持久化，重启即恢复
+
+![系统设置](assets/settings.png)
 
 ## 快速开始
 
@@ -140,6 +142,7 @@ echopendb/
 │   └── src/
 │       ├── App.tsx           # 三栏主布局
 │       └── components/       # 对象树、工作台、AI 面板、表设计器等
+├── assets/                   # README 用 logo 与截图
 └── LICENSE                   # MIT
 ```
 
