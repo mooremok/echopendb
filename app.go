@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -30,6 +31,7 @@ type App struct {
 	aiStore   *ai.Store
 	aiMu      sync.Mutex
 	aiCancels map[string]context.CancelFunc // 进行中的 AI 流式对话，cid → 取消函数
+	closing   atomic.Bool                   // 用户已在关闭确认弹窗里选择退出，OnBeforeClose 据此放行
 }
 
 // NewApp creates a new App application struct
@@ -542,4 +544,10 @@ func (a *App) WriteClientLog(msg string) error {
 	defer f.Close()
 	_, err = fmt.Fprintf(f, "%s %s\n", time.Now().Format("2006-01-02 15:04:05"), strings.ReplaceAll(msg, "\n", " | "))
 	return err
+}
+
+// ConfirmClose 关闭确认弹窗的「退出」：置放行标志后退出（Quit 同样过 OnBeforeClose，据此放行）
+func (a *App) ConfirmClose() {
+	a.closing.Store(true)
+	runtime.Quit(a.ctx)
 }

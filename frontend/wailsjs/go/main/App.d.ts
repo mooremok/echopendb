@@ -18,6 +18,8 @@ export function BuildDbUser(arg1:ddl.DbUserRequest):Promise<string>;
 
 export function BuildTableDDL(arg1:ddl.Request):Promise<string>;
 
+export function ConfirmClose():Promise<void>;
+
 export function DeleteAiProviderModel(arg1:string,arg2:string):Promise<void>;
 
 export function DeleteDataSource(arg1:string):Promise<void>;

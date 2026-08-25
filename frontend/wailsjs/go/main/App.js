@@ -26,6 +26,10 @@ export function BuildTableDDL(arg1) {
   return window['go']['main']['App']['BuildTableDDL'](arg1);
 }
 
+export function ConfirmClose() {
+  return window['go']['main']['App']['ConfirmClose']();
+}
+
 export function DeleteAiProviderModel(arg1, arg2) {
   return window['go']['main']['App']['DeleteAiProviderModel'](arg1, arg2);
 }

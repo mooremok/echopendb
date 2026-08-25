@@ -319,6 +319,37 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; }
   line-height: 1.55;
 }
 
+/* ===== 自定义标题栏（无边框窗口）：整条可拖拽（--wails-draggable:drag），
+   交互子元素以 no-drag 排除；配色全部走令牌，随主题切换 ===== */
+.titlebar {
+  height: 40px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 12px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+  user-select: none;
+}
+.titlebar .ant-typography { font-size: 13px; }
+.win-btns { display: flex; align-self: stretch; }
+.win-btn {
+  width: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: none;
+  color: var(--text-2);
+  padding: 0;
+  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
+}
+.win-btn:hover { background: var(--bg-hover); color: var(--text-1); }
+.win-btn:active { background: var(--bg-active); }
+.win-btn-close:hover { background: var(--err); color: #fff; }
+.win-btn-close:active { background: var(--err); color: #fff; }
+
 /* ---- AI 面板 ---- */
 /* 输入卡：大号无边框输入区 + 底部工具行（渠道/模型/发送）。
    聚焦不换任何样式——光标本身就是焦点指示，卡片描边保持静止；

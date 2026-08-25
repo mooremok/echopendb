@@ -5,6 +5,7 @@ import {
     BuildDataChanges,
     BuildDbUser,
     BuildTableDDL,
+    ConfirmClose,
     DeleteDataSource,
     DeleteAiProviderModel,
     DeleteSkill,
@@ -44,7 +45,7 @@ export type ProviderInfo = ai.ProviderInfo
 export const AiSkill = ai.Skill
 export type AiSkill = ai.Skill
 export {datasource, meta, ddl, ai}
-export {EventsOn} from '../wailsjs/runtime'
+export {EventsOn, WindowMinimise, WindowToggleMaximise, Quit, WindowIsMaximised} from '../wailsjs/runtime'
 
 // wails 桥接把 Go 错误拒绝为 Error 对象或字符串，统一取纯文本，避免「Error:」前缀
 export function errMsg(e: unknown): string {
@@ -91,4 +92,5 @@ export const api = {
     getTableDDL: GetTableDDL,
     aiChat: AiChat,
     aiStop: AiStop,
+    confirmClose: ConfirmClose,
 }

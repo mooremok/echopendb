@@ -1,8 +1,9 @@
 import {useCallback, useEffect, useRef, useState} from 'react'
-import type {PointerEvent as ReactPointerEvent} from 'react'
+import type {CSSProperties, PointerEvent as ReactPointerEvent} from 'react'
 import {Alert, Button, Input, Layout, Modal, Space, Tabs, Tooltip, Typography, App as AntApp} from 'antd'
-import {DatabaseOutlined, MoonOutlined, SunOutlined} from '@ant-design/icons'
-import {api, DataSource, errMsg} from './api'
+import {MoonOutlined, SunOutlined} from '@ant-design/icons'
+import {api, errMsg, EventsOn, WindowMinimise, WindowToggleMaximise, Quit, WindowIsMaximised} from './api'
+import type {DataSource} from './api'
 import {useTheme} from './theme'
 import type {SQLKind} from './sqlTemplates'
 import {quoteIdent} from './sqlTemplates'
@@ -52,6 +53,39 @@ export default function App() {
     // SQL 工作台当前执行目标（AI 面板上下文用：活跃页签不是表页签时退回这里）
     const [wbTarget, setWbTarget] = useState<{dsId: string, dbName: string} | null>(null)
     const dbUserTarget = dbUserDs ? dataSources.find(d => d.id === dbUserDs) : undefined
+
+    // 自定义标题栏：窗口最大化状态（最大化/还原图标切换），窗口尺寸变化后同步
+    const [maxed, setMaxed] = useState(false)
+    useEffect(() => {
+        if (!(window as unknown as {runtime?: unknown}).runtime) return // 浏览器直开无 wails 桥
+        const sync = () => void WindowIsMaximised().then(setMaxed)
+        let t = 0
+        const onResize = () => {
+            clearTimeout(t)
+            t = window.setTimeout(sync, 100) // 拖拽调整尺寸期间每次都查太密，停顿 100ms 再同步
+        }
+        sync()
+        window.addEventListener('resize', onResize)
+        return () => {
+            window.removeEventListener('resize', onResize)
+            clearTimeout(t)
+        }
+    }, [])
+
+    // 关窗确认：Go 侧 OnBeforeClose 拦下并发 app:close-request，这里弹窗；确认后才真正退出
+    useEffect(() => {
+        if (!(window as unknown as {runtime?: unknown}).runtime) return
+        return EventsOn('app:close-request', () => {
+            modal.confirm({
+                title: '退出 EchoOpenDB？',
+                content: '表数据编辑等未保存的改动会丢失，请确认后再退出。',
+                okText: '退出',
+                okButtonProps: {danger: true},
+                cancelText: '取消',
+                onOk: () => api.confirmClose(),
+            })
+        })
+    }, [])
 
     // 分栏实时拖拽：顺滑的关键 = 拖动期间零 React 渲染，每帧只直改 aside 的 style.width
     // （rAF 节流），树/编辑器/AI 面板交给浏览器原生布局实时重排，松手才提交 state + 持久化。
@@ -282,30 +316,40 @@ export default function App() {
             }
             : null
 
-    // antd Layout 默认纵向排列，横向三栏原本靠 Sider 注册触发 has-sider 切换；换普通 aside 后需显式 row
+    // antd Layout 默认纵向排列，横向三栏原本靠 Sider 注册触发 has-sider 切换；换普通 aside 后需显式 row。
+    // 外层纵向 = 自定义标题栏 + 三栏工作区
     return (
-        <Layout style={{height: '100vh', flexDirection: 'row'}}>
+        <Layout style={{height: '100vh'}}>
+            <div className="titlebar" style={{'--wails-draggable': 'drag'} as CSSProperties}>
+                <LogoMark/>
+                <Typography.Text strong>EchoOpenDB</Typography.Text>
+                <span style={{flex: 1}}/>
+                <span style={{'--wails-draggable': 'no-drag'} as CSSProperties}>
+                    <Tooltip title={mode === 'dark' ? '切换到浅色主题' : '切换到深色主题'}>
+                        <Button
+                            size="small"
+                            type="text"
+                            icon={mode === 'dark' ? <SunOutlined/> : <MoonOutlined/>}
+                            onClick={toggle}
+                        />
+                    </Tooltip>
+                </span>
+                <div className="win-btns" style={{'--wails-draggable': 'no-drag'} as CSSProperties}>
+                    <button type="button" className="win-btn" title="最小化" aria-label="最小化"
+                            onClick={() => winCtl('min')}><WinMinIcon/></button>
+                    <button type="button" className="win-btn" title={maxed ? '向下还原' : '最大化'}
+                            aria-label={maxed ? '向下还原' : '最大化'}
+                            onClick={() => winCtl('max')}>{maxed ? <WinRestoreIcon/> : <WinMaxIcon/>}</button>
+                    <button type="button" className="win-btn win-btn-close" title="关闭" aria-label="关闭"
+                            onClick={() => winCtl('close')}><WinCloseIcon/></button>
+                </div>
+            </div>
+            <Layout style={{flex: 1, minHeight: 0, flexDirection: 'row'}}>
             <aside ref={leftPaneRef} style={{
                 width: siderWidth, flex: 'none', position: 'relative',
                 background: 'var(--bg-panel)', borderRight: '1px solid var(--border)',
             }}>
                 <div style={{height: '100%', display: 'flex', flexDirection: 'column'}}>
-                    <div style={{
-                        height: 40, flex: 'none', display: 'flex', alignItems: 'center', gap: 8,
-                        padding: '0 12px', borderBottom: '1px solid var(--border)',
-                    }}>
-                        <DatabaseOutlined style={{color: 'var(--primary)'}}/>
-                        <Typography.Text strong>EchoOpenDB</Typography.Text>
-                        <span style={{flex: 1}}/>
-                        <Tooltip title={mode === 'dark' ? '切换到浅色主题' : '切换到深色主题'}>
-                            <Button
-                                size="small"
-                                type="text"
-                                icon={mode === 'dark' ? <SunOutlined/> : <MoonOutlined/>}
-                                onClick={toggle}
-                            />
-                        </Tooltip>
-                    </div>
                     <div style={{flex: 1, minHeight: 0, overflow: 'auto', padding: '10px 12px 12px'}}>
                         {loadError !== null && (
                             <Alert type="error" showIcon message={loadError} style={{marginBottom: 8}}/>
@@ -392,6 +436,7 @@ export default function App() {
                 }}/>
                 <div className="pane-resizer pane-resizer-l" onPointerDown={startRightResize}/>
             </aside>
+            </Layout>
             <DataSourceModal
                 open={modalOpen}
                 initial={editing}
@@ -447,4 +492,52 @@ export default function App() {
             </Modal>
         </Layout>
     )
+}
+
+// 窗口控制（自定义标题栏按钮）；关闭按钮与 Alt+F4 同路：JS Quit 也过 Go 的 OnBeforeClose → 确认弹窗
+function winCtl(action: 'min' | 'max' | 'close') {
+    if (!(window as unknown as {runtime?: unknown}).runtime) return // 浏览器直开无 wails 桥
+    if (action === 'min') WindowMinimise()
+    else if (action === 'max') WindowToggleMaximise()
+    else Quit()
+}
+
+// 应用标志：新 logo 的图形部分（数据库 + 回声波），底色走令牌（跟随主题的单一强调色）
+function LogoMark() {
+    return (
+        <svg width="20" height="20" viewBox="10 10 120 120" fill="none" aria-hidden="true">
+            <rect x="10" y="10" width="120" height="120" rx="30" fill="var(--accent)"/>
+            <path d="M22 44 V90 A22 7.5 0 0 0 66 90 V44 Z" fill="#FFFFFF" fillOpacity="0.16" stroke="#FFFFFF" strokeWidth="2"/>
+            <ellipse cx="44" cy="44" rx="22" ry="7.5" fill="#FFFFFF"/>
+            <path d="M22 62 A22 7.5 0 0 0 66 62" fill="none" stroke="#FFFFFF" strokeWidth="2" opacity="0.7"/>
+            <path d="M22 76 A22 7.5 0 0 0 66 76" fill="none" stroke="#FFFFFF" strokeWidth="2" opacity="0.5"/>
+            <g stroke="#FFFFFF" strokeWidth="3" strokeLinecap="round" fill="none">
+                <path d="M82 56 A14 14 0 0 1 82 80" opacity="0.9"/>
+                <path d="M90 49 A22 22 0 0 1 90 87" opacity="0.55"/>
+                <path d="M98 42 A30 30 0 0 1 98 94" opacity="0.3"/>
+            </g>
+        </svg>
+    )
+}
+
+// 标题栏窗口按钮的细线图标（lucide 风格，与现有图标语言一致）
+function WinMinIcon() {
+    return <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 10h10" stroke="currentColor" strokeWidth="1.4"/></svg>
+}
+
+function WinMaxIcon() {
+    return <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><rect x="5" y="5" width="10" height="10" rx="1.5" stroke="currentColor" strokeWidth="1.4"/></svg>
+}
+
+function WinRestoreIcon() {
+    return (
+        <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <rect x="7.5" y="7.5" width="8" height="8" rx="1.5" stroke="currentColor" strokeWidth="1.4"/>
+            <path d="M12.5 5H6a1.5 1.5 0 0 0-1.5 1.5v6.5" stroke="currentColor" strokeWidth="1.4"/>
+        </svg>
+    )
+}
+
+function WinCloseIcon() {
+    return <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5.5 5.5l9 9m0-9l-9 9" stroke="currentColor" strokeWidth="1.4"/></svg>
 }

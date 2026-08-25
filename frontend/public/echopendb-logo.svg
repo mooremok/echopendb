@@ -1,0 +1,14 @@
+<svg width="480" height="140" viewBox="0 0 480 140" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- 配色对齐设计规范：底色为唯一强调色 #5B7CF5（去掉原靛蓝→青色渐变），文字为暖黑 #1B1A17 -->
+  <rect x="10" y="10" width="120" height="120" rx="30" fill="#5B7CF5"/>
+  <path d="M22 44 V90 A22 7.5 0 0 0 66 90 V44 Z" fill="#FFFFFF" fill-opacity="0.16" stroke="#FFFFFF" stroke-width="2"/>
+  <ellipse cx="44" cy="44" rx="22" ry="7.5" fill="#FFFFFF"/>
+  <path d="M22 62 A22 7.5 0 0 0 66 62" fill="none" stroke="#FFFFFF" stroke-width="2" opacity="0.7"/>
+  <path d="M22 76 A22 7.5 0 0 0 66 76" fill="none" stroke="#FFFFFF" stroke-width="2" opacity="0.5"/>
+  <g stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" fill="none">
+    <path d="M82 56 A14 14 0 0 1 82 80" opacity="0.9"/>
+    <path d="M90 49 A22 22 0 0 1 90 87" opacity="0.55"/>
+    <path d="M98 42 A30 30 0 0 1 98 94" opacity="0.3"/>
+  </g>
+  <text x="150" y="86" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="46" font-weight="700" letter-spacing="-1" fill="#1B1A17">EchoOpen<tspan fill="#5B7CF5">DB</tspan></text>
+</svg>
