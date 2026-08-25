@@ -17,26 +17,30 @@ window.addEventListener('unhandledrejection', e => {
     void writeClientLog(`未处理的 Promise 拒绝 ${String(e.reason)}`)
 })
 
-// 桌面应用主题：13px 密度、单一靛蓝强调色、发丝线边框、无彩色按钮阴影、快动效。
-// 色板与 style.css 的设计令牌同源（mocha 暖灰双主题），改一处记得同步另一处。
+// 桌面应用主题：13px 密度、发丝线边框、无彩色按钮阴影、快动效。
+// 色板与 style.css 的设计令牌同源，改一处记得同步另一处。
+// 暗色强调色为纯白（不同透明度分层，见 style.css），antd 主色随之纯白，
+// 主按钮/选中日历格等实底部件的文字换墨色（colorTextLightSolid）。
 // 暗色用 darkAlgorithm 派生，关键表面色显式覆盖为令牌值，保证与 CSS 变量严格一致。
-const FONT_UI = "'Inter', 'Segoe UI Variable Text', -apple-system, 'Segoe UI', BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif"
+const FONT_UI = "'Inter', 'Segoe UI Variable Text', -apple-system, 'Segoe UI', BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei UI', sans-serif"
 
 const surface = {
     dark: {
-        accent: '#3B82F6',
+        accent: '#FFFFFF',
+        textOnAccent: '#161616',
         text: '#FFFFFF', text2: '#A3A09A', text3: '#6F6B64',
         border: 'rgba(255, 255, 255, 0.14)', border2: 'rgba(255, 255, 255, 0.08)',
         layout: '#161616', container: '#201E1B',
-        controlOutline: 'rgba(59, 130, 246, 0.16)',
+        controlOutline: 'rgba(255, 255, 255, 0.16)',
         boxShadowSecondary: '0 0 0 1px rgba(255, 255, 255, 0.08), 0 8px 28px rgba(0, 0, 0, 0.45)',
         tableHeaderBg: '#171513', tableHeaderColor: '#A3A09A', tableBorder: 'rgba(255, 255, 255, 0.06)',
         rowHoverBg: 'rgba(255, 255, 255, 0.05)',
         treeHoverBg: 'rgba(255, 255, 255, 0.05)', treeSelectedBg: '#414141',
-        menuSelectedBg: 'rgba(59, 130, 246, 0.20)',
+        menuSelectedBg: 'rgba(255, 255, 255, 0.14)',
     },
     light: {
         accent: '#5B7CF5',
+        textOnAccent: '#FFFFFF',
         text: '#1B1A17', text2: '#5A5751', text3: '#8E8A83',
         border: 'rgba(0, 0, 0, 0.16)', border2: 'rgba(0, 0, 0, 0.09)',
         layout: '#FAF9F7', container: '#FFFFFF',
@@ -57,6 +61,7 @@ function deskTheme(mode: 'dark' | 'light'): ThemeConfig {
             colorPrimary: s.accent,
             colorInfo: s.accent,
             colorLink: s.accent,
+            colorTextLightSolid: s.textOnAccent, // 实底部件文字：白主色上必须用墨色
             colorSuccess: '#3FB68B',
             colorWarning: '#E0B455',
             colorError: '#E5655E',

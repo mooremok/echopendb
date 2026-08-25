@@ -510,16 +510,17 @@ function winCtl(action: 'min' | 'max' | 'close') {
     else Quit()
 }
 
-// 应用标志：新 logo 的图形部分（数据库 + 回声波），底色走令牌（跟随主题的单一强调色）
+// 应用标志：新 logo 的图形部分（数据库 + 回声波）。底色走强调色令牌、线条走墨色令牌
+// （暗色=白底墨线，亮色=蓝底白线），随主题切换
 function LogoMark() {
     return (
         <svg width="20" height="20" viewBox="10 10 120 120" fill="none" aria-hidden="true">
             <rect x="10" y="10" width="120" height="120" rx="30" fill="var(--accent)"/>
-            <path d="M22 44 V90 A22 7.5 0 0 0 66 90 V44 Z" fill="#FFFFFF" fillOpacity="0.16" stroke="#FFFFFF" strokeWidth="2"/>
-            <ellipse cx="44" cy="44" rx="22" ry="7.5" fill="#FFFFFF"/>
-            <path d="M22 62 A22 7.5 0 0 0 66 62" fill="none" stroke="#FFFFFF" strokeWidth="2" opacity="0.7"/>
-            <path d="M22 76 A22 7.5 0 0 0 66 76" fill="none" stroke="#FFFFFF" strokeWidth="2" opacity="0.5"/>
-            <g stroke="#FFFFFF" strokeWidth="3" strokeLinecap="round" fill="none">
+            <path d="M22 44 V90 A22 7.5 0 0 0 66 90 V44 Z" fill="var(--logo-ink)" fillOpacity="0.16" stroke="var(--logo-ink)" strokeWidth="2"/>
+            <ellipse cx="44" cy="44" rx="22" ry="7.5" fill="var(--logo-ink)"/>
+            <path d="M22 62 A22 7.5 0 0 0 66 62" fill="none" stroke="var(--logo-ink)" strokeWidth="2" opacity="0.7"/>
+            <path d="M22 76 A22 7.5 0 0 0 66 76" fill="none" stroke="var(--logo-ink)" strokeWidth="2" opacity="0.5"/>
+            <g stroke="var(--logo-ink)" strokeWidth="3" strokeLinecap="round" fill="none">
                 <path d="M82 56 A14 14 0 0 1 82 80" opacity="0.9"/>
                 <path d="M90 49 A22 22 0 0 1 90 87" opacity="0.55"/>
                 <path d="M98 42 A30 30 0 0 1 98 94" opacity="0.3"/>

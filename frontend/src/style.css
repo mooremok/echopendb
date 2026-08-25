@@ -29,11 +29,14 @@ html, body, #root {
   --text-1: #FFFFFF;
   --text-2: #A3A09A;
   --text-3: #6F6B64;
-  --accent: #3B82F6;
-  --accent-hover: #60A5FA;
-  --accent-rgb: 59, 130, 246;
-  --accent-dim: rgba(59, 130, 246, .14);
-  --accent-ring: rgba(59, 130, 246, .55);
+  /* 暗色强调色：不用蓝紫，全部由不同透明度的白色承担（悬停 .86 / 淡底 .14 / 焦点环 .45）。
+     antd 主色同步为纯白（main.tsx），两处白上白部件的例外见下方复选框/开关规则 */
+  --accent: #FFFFFF;
+  --accent-hover: rgba(255, 255, 255, .86);
+  --accent-rgb: 255, 255, 255;
+  --accent-dim: rgba(255, 255, 255, .14);
+  --accent-ring: rgba(255, 255, 255, .45);
+  --logo-ink: #161616; /* 标志墨色：强调色做底时图形线条用（暗色白底墨线） */
   --ok: #3FB68B;
   --warn: #E0B455;
   --err: #E5655E;
@@ -88,6 +91,11 @@ html, body, #root {
   --text-3: #8E8A83;
   --accent-rgb: 91, 124, 245;
   --accent-dim: rgba(91, 124, 245, .10);
+  /* 亮色强调色维持原蓝系不变：:root（默认暗色）已改为白色系，这里显式冻结亮色值 */
+  --accent: #3B82F6;
+  --accent-hover: #60A5FA;
+  --accent-ring: rgba(59, 130, 246, .55);
+  --logo-ink: #FFFFFF;
   /* 亮色：阴影当边框的多层投影 */
   --shadow-card: 0 0 0 1px rgba(0, 0, 0, .06), 0 1px 2px rgba(0, 0, 0, .04);
   --shadow-pop: 0 0 0 1px rgba(0, 0, 0, .07), 0 10px 32px rgba(0, 0, 0, .14);
@@ -388,8 +396,15 @@ body .ant-input-disabled { background-color: var(--bg-input-off); }
 body .ant-select:not(.ant-select-disabled) .ant-select-selector { background-color: var(--bg-input); }
 body .ant-select-disabled .ant-select-selector { background-color: var(--bg-input-off); }
 
-/* ---- 发送键：任何状态都用同一个向上箭头（约定不换停止图标），状态只换箭头颜色——
-   可发送=白、生成中=压深、不可发送=禁用灰 #959595（不用红色），禁用底色融进输入卡 ---- */
+/* ---- 暗色主色纯白的两处例外：antd 把下面部件写死 colorWhite，白底上会隐形，换成墨色 ---- */
+/* 复选框对勾/半选横条（border-color 写死 colorWhite） */
+[data-theme=dark] .ant-checkbox-checked::after,
+[data-theme=dark] .ant-checkbox-indeterminate::after { border-color: #161616 !important; }
+/* 开关选中态：白轨配深把手（macOS 式）；未选中态保持深轨白把手不动 */
+[data-theme=dark] .ant-switch-checked .ant-switch-handle::before { background-color: #161616 !important; }
+
+/* ---- 发送键：任何状态都用同一个向上箭头（约定不换停止图标），状态只换配色——
+   主按钮白底：可发送=白底墨色箭头、生成中=白底压深箭头、不可发送=透明底禁用灰 #959595（不用红色） ---- */
 body .ai-send.ant-btn-primary:disabled,
 body .ai-send.ant-btn-primary.ant-btn-disabled {
   background: transparent;
