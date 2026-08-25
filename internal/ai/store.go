@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -220,6 +221,34 @@ func (s *Store) SaveProvider(id, model string, thinking bool, apiKey string) err
 		}
 		st.APIKeyEnc = enc
 	}
+	f.Providers[id] = st
+	return s.writeAiLocked(f)
+}
+
+// AddProviderModel 显式添加一个自定义模型（不改变当前选用）；空名、内置模型、重复添加拒绝
+func (s *Store) AddProviderModel(id, model string) error {
+	model = strings.TrimSpace(model)
+	if model == "" {
+		return errors.New("模型名不能为空")
+	}
+	p, err := FindProvider(id)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(p.Models, model) {
+		return errors.New("内置模型无需添加，直接选用即可：" + model)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.readAiLocked()
+	if err != nil {
+		return err
+	}
+	st := f.Providers[id]
+	if slices.Contains(st.Models, model) {
+		return errors.New("已存在该自定义模型：" + model)
+	}
+	st.Models = append(st.Models, model)
 	f.Providers[id] = st
 	return s.writeAiLocked(f)
 }

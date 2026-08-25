@@ -7,6 +7,7 @@ import {
     Empty,
     Input,
     Modal,
+    Select,
     Spin,
     Switch,
     Tag,
@@ -28,6 +29,8 @@ export default function AiSettingsView() {
     const [thinking, setThinking] = useState(true)
     const [saving, setSaving] = useState(false)
     const [testing, setTesting] = useState(false)
+    // 自定义模型标签（立即落盘，不随表单草稿；显隐始终来自落盘数据）
+    const [tags, setTags] = useState<string[]>([])
     // 技能编辑器（null = 关闭；id 空 = 新增）
     const [skills, setSkills] = useState<AiSkill[]>([])
     const [editName, setEditName] = useState('')
@@ -41,16 +44,20 @@ export default function AiSettingsView() {
         setModel(p.model)
         setThinking(p.thinkingOn)
         setApiKey('')
+        setTags(p.customModels)
     }
 
     async function reload(keepDraft: boolean) {
         const c = await api.getAiConfig()
         setCfg(c)
         const p = c.providers.find(x => x.id === selId)
-        if (p && !keepDraft) {
-            setModel(p.model)
-            setThinking(p.thinkingOn)
-            setApiKey('')
+        if (p) {
+            setTags(p.customModels)
+            if (!keepDraft) {
+                setModel(p.model)
+                setThinking(p.thinkingOn)
+                setApiKey('')
+            }
         }
     }
 
@@ -117,15 +124,25 @@ export default function AiSettingsView() {
         }
     }
 
-    // 删自定义模型：内置与使用中的后端会拒绝并给出原因
-    async function delModel(m: string) {
+    // 自定义模型标签框：回车/逗号即添加、× 即删除，立即落盘，不影响当前选用。
+    // 先乐观更新本地标签，任何失败都 toast 并以落盘数据回滚显示
+    function onTagsChange(next: string[]) {
         if (!cur) return
-        try {
-            await api.deleteAiProviderModel(cur.id, m)
+        const before = cur.customModels
+        setTags(next)
+        void (async () => {
+            try {
+                for (const m of next.filter(x => !before.includes(x))) {
+                    await api.addAiProviderModel(cur.id, m)
+                }
+                for (const m of before.filter(x => !next.includes(x))) {
+                    await api.deleteAiProviderModel(cur.id, m)
+                }
+            } catch (e) {
+                message.error(errMsg(e))
+            }
             await reload(true)
-        } catch (e) {
-            message.error(errMsg(e))
-        }
+        })()
     }
 
     function openSkill(sk: AiSkill | null) {
@@ -213,9 +230,7 @@ export default function AiSettingsView() {
                                 />
                             </div>
                             <div>
-                                <Typography.Text type="secondary">
-                                    模型（可下拉选择，也可直接填写新模型名——保存后自动收进自定义，内置列表落后也不怕）
-                                </Typography.Text>
+                                <Typography.Text type="secondary">模型（可下拉选择，也可直接填写新模型名）</Typography.Text>
                                 <AutoComplete
                                     style={{width: '100%'}}
                                     value={model}
@@ -228,17 +243,21 @@ export default function AiSettingsView() {
                                     ]}
                                     placeholder="例如常用模型里的任一个"
                                 />
-                                {cur.customModels.length > 0 && (
-                                    <div style={{display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6}}>
-                                        {cur.customModels.map(m => (
-                                            <Tag key={m} closable
-                                                 onClose={e => {
-                                                     e.preventDefault() // 显隐交给数据：后端拒绝（使用中/内置）时标签不能消失
-                                                     void delModel(m)
-                                                 }}>{m}</Tag>
-                                        ))}
-                                    </div>
-                                )}
+                            </div>
+                            <div>
+                                <Typography.Text type="secondary">
+                                    自定义模型（输入模型名按回车或逗号添加，× 删除——内置列表没跟上供应商上新时，先加进来再到上面选用）
+                                </Typography.Text>
+                                <Select
+                                    mode="tags"
+                                    style={{width: '100%'}}
+                                    value={tags}
+                                    onChange={onTagsChange}
+                                    open={false}
+                                    suffixIcon={null}
+                                    tokenSeparators={[',', '\n']}
+                                    placeholder="例如 glm-5.4-preview"
+                                />
                             </div>
                             {cur.thinking && (
                                 <div style={{display: 'flex', alignItems: 'center', gap: 8}}>

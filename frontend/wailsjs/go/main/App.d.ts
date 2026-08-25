@@ -6,6 +6,8 @@ import {sqlrun} from '../models';
 import {meta} from '../models';
 import {datasource} from '../models';
 
+export function AddAiProviderModel(arg1:string,arg2:string):Promise<void>;
+
 export function AiChat(arg1:string,arg2:Array<ai.Message>):Promise<void>;
 
 export function AiStop(arg1:string):Promise<void>;

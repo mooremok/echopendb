@@ -127,6 +127,43 @@ func TestCustomModels(t *testing.T) {
 	}
 }
 
+func TestAddProviderModel(t *testing.T) {
+	s := newTestStore(t)
+	if err := s.SaveProvider("kimi", "kimi-k3", false, "sk"); err != nil {
+		t.Fatal(err)
+	}
+	// 显式添加不改变当前选用
+	if err := s.AddProviderModel("kimi", "kimi-k4-preview"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := s.AiConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kimi ProviderInfo
+	for _, p := range cfg.Providers {
+		if p.ID == "kimi" {
+			kimi = p
+		}
+	}
+	if len(kimi.CustomModels) != 1 || kimi.CustomModels[0] != "kimi-k4-preview" || kimi.Model != "kimi-k3" {
+		t.Fatalf("添加后自定义列表应多一条且当前模型不变，got %+v", kimi)
+	}
+	// 空名 / 内置 / 重复 拒绝
+	if err := s.AddProviderModel("kimi", "  "); err == nil {
+		t.Fatal("空白模型名应报错")
+	}
+	if err := s.AddProviderModel("kimi", "kimi-k3"); err == nil {
+		t.Fatal("内置模型添加应报错")
+	}
+	if err := s.AddProviderModel("kimi", "kimi-k4-preview"); err == nil {
+		t.Fatal("重复添加应报错")
+	}
+	if err := s.AddProviderModel("nope", "m"); err == nil {
+		t.Fatal("未知供应商应报错")
+	}
+}
+
 func TestAiFileV1Migration(t *testing.T) {
 	s := newTestStore(t)
 	enc, err := datasource.Encrypt(s.key, []byte("sk-legacy"))

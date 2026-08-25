@@ -1,4 +1,5 @@
 import {
+    AddAiProviderModel,
     AiChat,
     AiStop,
     BuildDataChanges,
@@ -80,6 +81,7 @@ export const api = {
     saveAiProvider: SaveAiProvider,
     useAiProvider: UseAiProvider,
     testAiProvider: TestAiProvider,
+    addAiProviderModel: AddAiProviderModel,
     deleteAiProviderModel: DeleteAiProviderModel,
     getAiChatState: GetAiChatState,
     saveAiChatState: SaveAiChatState,

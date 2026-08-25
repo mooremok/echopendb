@@ -375,6 +375,15 @@ func (a *App) DeleteAiProviderModel(id, model string) error {
 	return st.DeleteProviderModel(id, model)
 }
 
+// AddAiProviderModel 给某供应商显式添加自定义模型（不改变当前选用）
+func (a *App) AddAiProviderModel(id, model string) error {
+	st, err := a.ensureAiStore()
+	if err != nil {
+		return err
+	}
+	return st.AddProviderModel(id, strings.TrimSpace(model))
+}
+
 // TestAiProvider 测供应商连通性；apiKey 留空则用已保存的 Key（都没配置则显式报错）。
 // 模型优先用该供应商已配置的，其次注册表第一个常用模型；只发 max_tokens=1 的最省请求
 func (a *App) TestAiProvider(id, apiKey string) error {
