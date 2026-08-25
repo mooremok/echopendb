@@ -150,6 +150,8 @@ go test ./...                    # 后端测试（存储迁移、DDL 生成、�
 cd frontend && npx tsc --noEmit  # 前端类型检查
 ```
 
+**发版**：推送 `v*` 标签（如 `git tag v0.2.0 && git push origin v0.2.0`）即自动触发三平台构建并把产物发布到 [Releases](https://github.com/mooremok/echopendb/releases)（见 `.github/workflows/release.yml`）。
+
 ## Roadmap
 
 - 更多数据库：PostgreSQL、MariaDB（按驱动接口抽象逐步接入）
@@ -157,7 +159,6 @@ cd frontend && npx tsc --noEmit  # 前端类型检查
 - SQL 格式化、执行历史
 - 数据导出（CSV / INSERT 语句）
 - 多 SQL 标签页、连接池参数设置
-- CI 三平台矩阵构建，tag 自动发布 Release
 
 ## 许可证
 
