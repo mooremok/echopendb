@@ -339,7 +339,10 @@ const SqlEditor = forwardRef<SqlEditorHandle, Props>(function SqlEditor(
                     if (!open) setMenuState(null)
                 }}
             >
-                <div/>
+                {/* 锚点必须零宽：antd v6 的 Dropdown 默认把弹层 minWidth 设成锚点宽度，
+                    这个 div 在纵向 flex 容器里会被拉伸成编辑器全宽，菜单就跟着变全宽、
+                    定位到光标后越出屏幕。压成 0×0 后弹层回到内容自适应宽。 */}
+                <div style={{width: 0, height: 0, flex: 'none'}}/>
             </Dropdown>
         </div>
     )
