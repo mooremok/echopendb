@@ -1,13 +1,17 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
     <meta charset="UTF-8"/>
     <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
-    <title>echopendb</title>
+    <title>EchoOpenDB</title>
+    <script>
+        // 首帧前定好主题（与 src/theme.tsx 的默认值/存储键一致），避免暗色用户看到白闪
+        document.documentElement.dataset.theme =
+            localStorage.getItem('theme') === 'light' ? 'light' : 'dark'
+    </script>
 </head>
 <body>
 <div id="root"></div>
 <script src="./src/main.tsx" type="module"></script>
 </body>
 </html>
-

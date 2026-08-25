@@ -1,11 +1,12 @@
 import React from 'react'
 import {createRoot} from 'react-dom/client'
-import {App as AntApp, ConfigProvider, Empty} from 'antd'
+import {App as AntApp, ConfigProvider, Empty, theme} from 'antd'
 import type {ThemeConfig} from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import 'antd/dist/reset.css'
 import './style.css'
 import App from './App'
+import {ThemeProvider, useTheme} from './theme'
 import {writeClientLog} from './api'
 
 // 未捕获异常落盘到 client.log，桌面端「无反应/白屏」类问题靠它排查
@@ -16,55 +17,111 @@ window.addEventListener('unhandledrejection', e => {
     void writeClientLog(`未处理的 Promise 拒绝 ${String(e.reason)}`)
 })
 
-// 桌面应用主题：13px 密度、克制的靛蓝主色、发丝线边框、无彩色按钮阴影、快动效。
-// 取值与 style.css 里的 CSS 变量（--primary / --hairline 等）同源，改一处记得同步另一处。
-const deskTheme: ThemeConfig = {
-    token: {
-        colorPrimary: '#3574f0',
-        colorInfo: '#3574f0',
-        colorLink: '#3574f0',
-        colorText: '#24292e',
-        colorTextSecondary: '#5a6068',
-        colorBorder: '#d4d7dd',
-        colorBorderSecondary: '#e8eaee',
-        colorBgLayout: '#f6f7f9',
-        fontSize: 13,
-        borderRadius: 5,
-        fontFamily: "'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif",
-        controlOutline: 'rgba(53, 116, 240, 0.10)',
-        // 弹层阴影收轻 + 一圈发丝线描边，替代网页感的大阴影
-        boxShadowSecondary: '0 6px 16px rgba(31, 35, 41, 0.08), 0 0 0 1px rgba(31, 35, 41, 0.06)',
-        motionDurationMid: '0.15s',
-        motionDurationSlow: '0.2s',
+// 桌面应用主题：13px 密度、单一靛蓝强调色、发丝线边框、无彩色按钮阴影、快动效。
+// 色板与 style.css 的设计令牌同源（mocha 暖灰双主题），改一处记得同步另一处。
+// 暗色用 darkAlgorithm 派生，关键表面色显式覆盖为令牌值，保证与 CSS 变量严格一致。
+const FONT_UI = "'Inter', 'Segoe UI Variable Text', -apple-system, 'Segoe UI', BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif"
+
+const surface = {
+    dark: {
+        text: '#ECEAE6', text2: '#A3A09A', text3: '#6F6B64',
+        border: 'rgba(255, 255, 255, 0.14)', border2: 'rgba(255, 255, 255, 0.08)',
+        layout: '#111010', container: '#201E1B',
+        controlOutline: 'rgba(91, 124, 245, 0.16)',
+        boxShadowSecondary: '0 0 0 1px rgba(255, 255, 255, 0.08), 0 8px 28px rgba(0, 0, 0, 0.45)',
+        tableHeaderBg: '#171513', tableHeaderColor: '#A3A09A', tableBorder: 'rgba(255, 255, 255, 0.06)',
+        rowHoverBg: 'rgba(255, 255, 255, 0.05)',
+        treeHoverBg: 'rgba(255, 255, 255, 0.05)', treeSelectedBg: 'rgba(91, 124, 245, 0.20)',
+        menuSelectedBg: 'rgba(91, 124, 245, 0.20)',
     },
-    components: {
-        Layout: {headerBg: '#f6f7f9', bodyBg: '#f6f7f9'},
-        Menu: {
-            itemHeight: 30,
-            itemMarginInline: 6,
-            itemBorderRadius: 5,
-            itemSelectedBg: 'rgba(53, 116, 240, 0.10)',
-            itemSelectedColor: '#24292e',
-        },
-        Table: {
-            headerBg: '#f7f8fa',
-            headerColor: '#5a6068',
-            headerSplitColor: 'transparent',
-            borderColor: '#ececf0',
-            rowHoverBg: '#f5f7fb',
-            cellPaddingBlockSM: 5,
-            cellPaddingInlineSM: 10,
-        },
-        Tree: {
-            titleHeight: 24,
-            nodeHoverBg: 'rgba(31, 35, 41, 0.05)',
-            nodeSelectedBg: 'rgba(53, 116, 240, 0.12)',
-            directoryNodeSelectedBg: 'rgba(53, 116, 240, 0.12)',
-            directoryNodeSelectedColor: '#24292e',
-        },
-        Button: {fontWeight: 500, primaryShadow: 'none', defaultShadow: 'none', dangerShadow: 'none'},
-        Modal: {titleFontSize: 14},
+    light: {
+        text: '#1B1A17', text2: '#5A5751', text3: '#8E8A83',
+        border: 'rgba(0, 0, 0, 0.16)', border2: 'rgba(0, 0, 0, 0.09)',
+        layout: '#FAF9F7', container: '#FFFFFF',
+        controlOutline: 'rgba(91, 124, 245, 0.10)',
+        boxShadowSecondary: '0 0 0 1px rgba(0, 0, 0, 0.07), 0 10px 32px rgba(0, 0, 0, 0.14)',
+        tableHeaderBg: '#F5F3EF', tableHeaderColor: '#5A5751', tableBorder: 'rgba(0, 0, 0, 0.06)',
+        rowHoverBg: 'rgba(0, 0, 0, 0.035)',
+        treeHoverBg: 'rgba(0, 0, 0, 0.045)', treeSelectedBg: 'rgba(91, 124, 245, 0.12)',
+        menuSelectedBg: 'rgba(91, 124, 245, 0.10)',
     },
+}
+
+function deskTheme(mode: 'dark' | 'light'): ThemeConfig {
+    const s = surface[mode]
+    return {
+        algorithm: mode === 'dark' ? theme.darkAlgorithm : theme.defaultAlgorithm,
+        token: {
+            colorPrimary: '#5B7CF5',
+            colorInfo: '#5B7CF5',
+            colorLink: '#5B7CF5',
+            colorSuccess: '#3FB68B',
+            colorWarning: '#E0B455',
+            colorError: '#E5655E',
+            colorText: s.text,
+            colorTextSecondary: s.text2,
+            colorTextTertiary: s.text3,
+            colorBorder: s.border,
+            colorBorderSecondary: s.border2,
+            colorBgLayout: s.layout,
+            colorBgContainer: s.container,
+            colorBgElevated: s.container,
+            fontSize: 13,
+            borderRadius: 6,
+            fontFamily: FONT_UI,
+            controlOutline: s.controlOutline,
+            // 弹层阴影收轻 + 一圈发丝线描边，替代网页感的大阴影
+            boxShadowSecondary: s.boxShadowSecondary,
+            // 动效四档里的快两档：菜单 150ms、弹窗 200ms（规范时长阶梯）
+            motionDurationMid: '0.15s',
+            motionDurationSlow: '0.2s',
+        },
+        components: {
+            Layout: {headerBg: s.layout, bodyBg: s.layout},
+            Menu: {
+                itemHeight: 30,
+                itemMarginInline: 6,
+                itemBorderRadius: 6,
+                itemSelectedBg: s.menuSelectedBg,
+                itemSelectedColor: s.text,
+            },
+            Table: {
+                headerBg: s.tableHeaderBg,
+                headerColor: s.tableHeaderColor,
+                headerSplitColor: 'transparent',
+                borderColor: s.tableBorder,
+                rowHoverBg: s.rowHoverBg,
+                cellPaddingBlockSM: 5,
+                cellPaddingInlineSM: 10,
+            },
+            Tree: {
+                titleHeight: 24,
+                nodeHoverBg: s.treeHoverBg,
+                nodeSelectedBg: s.treeSelectedBg,
+                directoryNodeSelectedBg: s.treeSelectedBg,
+                directoryNodeSelectedColor: s.text,
+            },
+            Button: {fontWeight: 500, primaryShadow: 'none', defaultShadow: 'none', dangerShadow: 'none'},
+            Modal: {titleFontSize: 14},
+        },
+    }
+}
+
+// ConfigProvider 主题跟随 ThemeProvider 的模式切换；通知 4 秒自动关（规范时长）+ 最多 4 条
+function ThemedApp() {
+    const {mode} = useTheme()
+    return (
+        <ConfigProvider
+            locale={zhCN}
+            theme={deskTheme(mode)}
+            // 空状态一律用简笔样式，去掉默认的大插画（网页感重）
+            renderEmpty={() => <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}/>}
+        >
+            <AntApp message={{duration: 4, maxCount: 4}}>
+                <App/>
+            </AntApp>
+        </ConfigProvider>
+    )
 }
 
 const container = document.getElementById('root')!
@@ -73,15 +130,8 @@ const root = createRoot(container)
 
 root.render(
     <React.StrictMode>
-        <ConfigProvider
-            locale={zhCN}
-            theme={deskTheme}
-            // 空状态一律用简笔样式，去掉默认的大插画（网页感重）
-            renderEmpty={() => <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}/>}
-        >
-            <AntApp>
-                <App/>
-            </AntApp>
-        </ConfigProvider>
+        <ThemeProvider>
+            <ThemedApp/>
+        </ThemeProvider>
     </React.StrictMode>
 )

@@ -69,7 +69,7 @@ export default function TableDetail({dsId, dbName, tableName, mysql, isView, vie
         {title: '键', dataIndex: 'key', width: 70, render: (v: string) => v || '-'},
         {
             title: '默认值', dataIndex: 'default', width: 140,
-            render: (v: string | null) => v == null ? <span style={{color: '#bfbfbf'}}>NULL</span> : v,
+            render: (v: string | null) => v == null ? <span style={{color: 'var(--text-3)'}}>NULL</span> : v,
         },
         {title: '额外', dataIndex: 'extra', width: 160, render: (v: string) => v || '-'},
         {title: '注释', dataIndex: 'comment', render: (v: string) => v || '-'},

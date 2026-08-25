@@ -1,8 +1,9 @@
 import {useCallback, useEffect, useRef, useState} from 'react'
 import type {PointerEvent as ReactPointerEvent} from 'react'
-import {Alert, Input, Layout, Modal, Space, Tabs, Typography, App as AntApp} from 'antd'
-import {DatabaseOutlined} from '@ant-design/icons'
+import {Alert, Button, Input, Layout, Modal, Space, Tabs, Tooltip, Typography, App as AntApp} from 'antd'
+import {DatabaseOutlined, MoonOutlined, SunOutlined} from '@ant-design/icons'
 import {api, DataSource, errMsg} from './api'
+import {useTheme} from './theme'
 import type {SQLKind} from './sqlTemplates'
 import {quoteIdent} from './sqlTemplates'
 import ObjectTree from './components/ObjectTree'
@@ -32,6 +33,7 @@ interface TableTab extends TableTarget {
 
 export default function App() {
     const {message, modal} = AntApp.useApp()
+    const {mode, toggle} = useTheme()
     const [dataSources, setDataSources] = useState<DataSource[]>([])
     const [loadError, setLoadError] = useState<string | null>(null)
     const [modalOpen, setModalOpen] = useState(false)
@@ -276,15 +278,24 @@ export default function App() {
         <Layout style={{height: '100vh', flexDirection: 'row'}}>
             <aside ref={leftPaneRef} style={{
                 width: siderWidth, flex: 'none', position: 'relative',
-                background: '#fff', borderRight: '1px solid var(--hairline)',
+                background: 'var(--bg-panel)', borderRight: '1px solid var(--border)',
             }}>
                 <div style={{height: '100%', display: 'flex', flexDirection: 'column'}}>
                     <div style={{
                         height: 40, flex: 'none', display: 'flex', alignItems: 'center', gap: 8,
-                        padding: '0 12px', borderBottom: '1px solid var(--hairline)',
+                        padding: '0 12px', borderBottom: '1px solid var(--border)',
                     }}>
                         <DatabaseOutlined style={{color: 'var(--primary)'}}/>
                         <Typography.Text strong>EchoOpenDB</Typography.Text>
+                        <span style={{flex: 1}}/>
+                        <Tooltip title={mode === 'dark' ? '切换到浅色主题' : '切换到深色主题'}>
+                            <Button
+                                size="small"
+                                type="text"
+                                icon={mode === 'dark' ? <SunOutlined/> : <MoonOutlined/>}
+                                onClick={toggle}
+                            />
+                        </Tooltip>
                     </div>
                     <div style={{flex: 1, minHeight: 0, overflow: 'auto', padding: '10px 12px 12px'}}>
                         {loadError !== null && (
@@ -350,7 +361,7 @@ export default function App() {
             </Content>
             <aside ref={rightPaneRef} style={{
                 width: aiWidth, flex: 'none', position: 'relative',
-                background: '#fff', borderLeft: '1px solid var(--hairline)', overflow: 'hidden',
+                background: 'var(--bg-panel)', borderLeft: '1px solid var(--border)', overflow: 'hidden',
             }}>
                 <AiPanel target={aiTarget}/>
                 <div className="pane-resizer pane-resizer-l" onPointerDown={startRightResize}/>

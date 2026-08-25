@@ -86,6 +86,16 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
     const [ctxMenu, setCtxMenu] = useState<{x: number, y: number, ri: number, ci: number} | null>(null)
     const ridSeq = useRef(0)
 
+    // Esc 关闭右键菜单（规范：所有浮层支持 Esc）
+    useEffect(() => {
+        if (ctxMenu === null) return
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setCtxMenu(null)
+        }
+        window.addEventListener('keydown', onKey)
+        return () => window.removeEventListener('keydown', onKey)
+    }, [ctxMenu])
+
     // 手工列宽（下标对应 gridColumns）。拖列头右缘调整：相邻两列此消彼长、表格总宽不变；
     // 首次拖动时把全部列宽从 DOM 实测后固定（colgroup 直接改像素，零 React 渲染），松手一次性写回 state
     const [colWidths, setColWidths] = useState<Record<number, number>>({})
@@ -389,7 +399,7 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
                     setCtxMenu({x: e.clientX, y: e.clientY, ri, ci})
                 }}
             >
-                {v == null ? <span style={{color: '#bfbfbf'}}>NULL</span> : String(v)}
+                {v == null ? <span style={{color: 'var(--text-3)'}}>NULL</span> : String(v)}
             </span>
         )
     }
@@ -413,7 +423,7 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
                                 e.stopPropagation()
                                 setNewCell(r.rid, ci, v === null ? '' : null)
                             }}
-                            style={{fontSize: 10, color: v === null ? 'var(--primary)' : '#bfbfbf'}}
+                            style={{fontSize: 10, color: v === null ? 'var(--primary)' : 'var(--text-3)'}}
                             title="设为 / 取消 NULL"
                         >∅</a>
                     )}
@@ -440,7 +450,7 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
             render: (_v: unknown, rec: GridRec) => rec.row ? (
                 <Space size={0}>
                     <Button type="link" size="small" icon={<CheckOutlined/>}
-                            style={{color: '#52c41a'}}
+                            style={{color: 'var(--ok)'}}
                             title="确认插入这一行"
                             onClick={() => void insertNew(rec.row!.rid)}/>
                     <Button type="link" size="small" icon={<CloseOutlined/>} danger
@@ -486,6 +496,7 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
             {error && <Alert type="error" showIcon style={{whiteSpace: 'pre-wrap'}} message={error}/>}
             <div ref={boxRef} style={{flex: 1, minHeight: 0, overflow: 'auto'}}>
                 <Table<GridRec>
+                    className="mono-grid"
                     size="small"
                     loading={loading}
                     columns={gridColumns}
@@ -533,6 +544,9 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
                         position: 'fixed',
                         left: Math.min(ctxMenu.x, window.innerWidth - 170),
                         top: Math.min(ctxMenu.y, window.innerHeight - 96),
+                        // 菜单从光标点「长出来」：origin 对齐右键落点（含贴边收窄后的偏移）
+                        transformOrigin: `${ctxMenu.x - Math.min(ctxMenu.x, window.innerWidth - 170)}px `
+                            + `${ctxMenu.y - Math.min(ctxMenu.y, window.innerHeight - 96)}px`,
                     }}>
                         <div className="ctx-item" onClick={() => {
                             const {ri, ci} = ctxMenu

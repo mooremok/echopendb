@@ -178,7 +178,7 @@ export default function AiSettingsModal({open, onClose}: Props) {
                                     <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有技能"/>
                                 ) : skills.map(sk => (
                                     <div key={sk.id}
-                                         style={{display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', borderBottom: '1px solid #f5f5f5'}}>
+                                         style={{display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', borderBottom: '1px solid var(--border)'}}>
                                         <div style={{flex: 1, minWidth: 0}}>
                                             <Typography.Text strong>{sk.name}</Typography.Text>
                                             <Typography.Paragraph type="secondary" ellipsis={{rows: 1}} style={{marginBottom: 0}}>

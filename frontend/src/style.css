@@ -7,22 +7,116 @@ html, body, #root {
   overflow: hidden;
 }
 
-/* 与 main.tsx 的 AntD 主题同源的基础值；改一处记得同步另一处 */
+/* ===== 设计令牌（docs/design/modern-gui-demo.html）：三层背景 canvas → panel → card，
+   暗色靠表面逐层变亮表达层级；单一强调色；四档动效时长 + 自定义缓动 ===== */
 :root {
-  --chrome-bg: #f6f7f9; /* 外壳/工具条底色（侧栏、页签条、AI 面板） */
-  --hairline: #e8eaee;  /* 分隔线 */
-  --border: #d4d7dd;    /* 控件描边 */
-  --text-1: #24292e;
-  --text-2: #5a6068;
-  --primary: #3574f0;
-  --mono: ui-monospace, 'Cascadia Code', Consolas, Menlo, monospace;
+  color-scheme: dark;
+  --bg-canvas: #111010;
+  --bg-panel: #191716;
+  --bg-card: #201E1B;
+  --bg-inset: #171513;
+  --bg-hover: rgba(255, 255, 255, .05);
+  --bg-active: rgba(255, 255, 255, .09);
+  --border: rgba(255, 255, 255, .08);
+  --border-strong: rgba(255, 255, 255, .14);
+  --text-1: #ECEAE6;
+  --text-2: #A3A09A;
+  --text-3: #6F6B64;
+  --accent: #5B7CF5;
+  --accent-hover: #6E8CF8;
+  --accent-dim: rgba(91, 124, 245, .14);
+  --accent-ring: rgba(91, 124, 245, .55);
+  --ok: #3FB68B;
+  --warn: #E0B455;
+  --err: #E5655E;
+  --shadow-card: 0 0 0 1px var(--border);
+  --shadow-pop: 0 0 0 1px var(--border), 0 8px 28px rgba(0, 0, 0, .45);
+  --dur-1: 100ms; --dur-2: 150ms; --dur-3: 200ms; --dur-4: 300ms;
+  --ease-out: cubic-bezier(.2, 0, 0, 1);
+  --ease-in: cubic-bezier(.3, 0, .8, .15);
+  --ease-spring: cubic-bezier(.34, 1.56, .64, 1);
+  --r-sm: 6px; --r-md: 8px; --r-lg: 10px; --r-xl: 12px;
+  --font-ui: "Inter", "Segoe UI Variable Text", -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", "SF Mono", Consolas, monospace;
+  /* 滚动条滑块（悬停浮现模式用） */
+  --scroll-thumb: rgba(236, 234, 230, .20);
+  --scroll-thumb-hover: rgba(236, 234, 230, .34);
+  --scroll-thumb-active: rgba(236, 234, 230, .46);
+  /* CodeMirror 语法高亮（GitHub Dark 系，配暖灰基调） */
+  --tok-kw: #FF7B72;
+  --tok-str: #A5D6FF;
+  --tok-num: #79C0FF;
+  --tok-com: #8B949E;
+  --tok-def: #FFA657;
+  --tok-prop: #79C0FF;
+  --tok-type: #FFA657;
+  --tok-op: #C9D1D9;
+  /* 旧变量名别名（历史组件引用，指向新令牌）。
+     chrome-bg 是外壳底色（页签条、AI 面板工具行）→ 画布层，
+     亮色下与卡片白拉开层次，暗色下比面板栏更深一档 */
+  --chrome-bg: var(--bg-canvas);
+  --hairline: var(--border);
+  --primary: var(--accent);
+  --mono: var(--font-mono);
+}
+
+[data-theme=light] {
+  color-scheme: light;
+  --bg-canvas: #FAF9F7;
+  --bg-panel: #FFFFFF;
+  --bg-card: #FFFFFF;
+  --bg-inset: #F5F3EF;
+  --bg-hover: rgba(0, 0, 0, .045);
+  --bg-active: rgba(0, 0, 0, .08);
+  --border: rgba(0, 0, 0, .09);
+  --border-strong: rgba(0, 0, 0, .16);
+  --text-1: #1B1A17;
+  --text-2: #5A5751;
+  --text-3: #8E8A83;
+  --accent-dim: rgba(91, 124, 245, .10);
+  /* 亮色：阴影当边框的多层投影 */
+  --shadow-card: 0 0 0 1px rgba(0, 0, 0, .06), 0 1px 2px rgba(0, 0, 0, .04);
+  --shadow-pop: 0 0 0 1px rgba(0, 0, 0, .07), 0 10px 32px rgba(0, 0, 0, .14);
+  --scroll-thumb: rgba(43, 41, 38, .20);
+  --scroll-thumb-hover: rgba(43, 41, 38, .34);
+  --scroll-thumb-active: rgba(43, 41, 38, .46);
+  /* GitHub Light 系 */
+  --tok-kw: #CF222E;
+  --tok-str: #0A3069;
+  --tok-num: #0550AE;
+  --tok-com: #8E8A83;
+  --tok-def: #953800;
+  --tok-prop: #0550AE;
+  --tok-type: #953800;
+  --tok-op: #24292E;
 }
 
 body {
-  font-family: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font: 13px/1.65 var(--font-ui);
+  background: var(--bg-canvas);
   color: var(--text-1);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+::selection { background: var(--accent-dim); color: var(--text-1); }
+
+:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
+
+/* 主题切换时的 200ms 颜色过渡：临时类，260ms 后摘除，避免常驻影响其他过渡 */
+html.theming, html.theming * {
+  transition: background-color 200ms var(--ease-out), border-color 200ms var(--ease-out),
+    color 200ms var(--ease-out), box-shadow 200ms var(--ease-out), fill 200ms var(--ease-out) !important;
+}
+
+/* 尊重系统减少动态设置：动画/过渡近乎归零，保留最终状态 */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* 桌面惯例：界面文字不允许网页式拖蓝选中；输入框、代码、数据表格、
@@ -33,9 +127,8 @@ input, textarea, pre, code, [contenteditable],
   user-select: text;
 }
 
-/* ===== 无感滚动条：滑块默认不画出来（10px 拖拽热区始终在，随时可直接拖），
-   鼠标悬停到某个区域时该区域的滚动条浮现，滚轮滚动时指针正悬在区域内同样可见。
-   纯 CSS 实现，不依赖 WebView2 运行时特性 ===== */
+/* ===== 滚动条：无感模式——滑块默认不画出来（10px 拖拽热区始终在，随时可直接拖），
+   鼠标悬停到某个区域时该区域的滚动条浮现；颜色跟随主题令牌 ===== */
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track,
 ::-webkit-scrollbar-corner { background: transparent; }
@@ -45,9 +138,31 @@ input, textarea, pre, code, [contenteditable],
   border: 2px solid transparent;
   background-clip: content-box;
 }
-*:hover::-webkit-scrollbar-thumb { background-color: rgba(31, 35, 41, 0.22); }
-::-webkit-scrollbar-thumb:hover { background-color: rgba(31, 35, 41, 0.38); }
-::-webkit-scrollbar-thumb:active { background-color: rgba(31, 35, 41, 0.5); }
+*:hover::-webkit-scrollbar-thumb { background-color: var(--scroll-thumb); }
+::-webkit-scrollbar-thumb:hover { background-color: var(--scroll-thumb-hover); }
+::-webkit-scrollbar-thumb:active { background-color: var(--scroll-thumb-active); }
+
+/* ===== 交互基线（规范）：按压缩到 97% 回弹、悬停/按压 100ms。
+   body 前缀抬优先级，压过 antd 运行时注入的同名规则 ===== */
+body .ant-btn {
+  transition-property: background-color, border-color, color, box-shadow, transform, opacity;
+  transition-duration: var(--dur-1);
+}
+body .ant-btn:not(:disabled):active { transform: scale(.97); }
+
+/* 通知改为右下角卡片（规范 toast 位）；antd v6 自带悬停暂停计时 */
+body .ant-message {
+  top: auto !important;
+  bottom: 20px !important;
+  right: 20px !important;
+  left: auto !important;
+  width: max-content !important;
+  transform: none !important; /* 清掉水平居中的 translateX(-50%) */
+  align-items: flex-end !important;
+}
+
+/* 弹窗遮罩：压暗 + 背景模糊（规范 modal 遮罩配方） */
+body .ant-modal-mask { background: rgba(8, 9, 10, .55); backdrop-filter: blur(3px); }
 
 /* 对象树节点内容单行显示，超长省略号，不折行 */
 .ant-tree .ant-tree-node-content-wrapper {
@@ -71,7 +186,7 @@ input, textarea, pre, code, [contenteditable],
 
 .pane-resizer:hover,
 .pane-resizer:active {
-  background: rgba(53, 116, 240, 0.45);
+  background: var(--accent-ring);
 }
 
 /* 拖拽进行中：统一光标、禁选中，内容挂起指针事件
@@ -87,8 +202,7 @@ body.pane-resizing * {
 }
 
 /* 撑满高度的页签容器：antd Tabs 默认不自适应父级高度，需要把
-   导航条之外的 body 拉满并裁剪（antd v6 DOM：body-holder > body > content，
-   v5 的 content-holder/tabpane 类名已不存在） */
+   导航条之外的 body 拉满并裁剪（antd v6 DOM：body-holder > body > content） */
 .fill-tabs {height: 100%; display: flex; flex-direction: column;}
 /* 在纵向 flex 容器里与工具条等兄弟元素共存时，Tabs 要占「剩余」高度而不是 100%：
    100% 会叠上工具条高度导致底部被裁掉（分页器被遮） */
@@ -100,7 +214,7 @@ body.pane-resizing * {
 .fill-tabs .ant-tabs-body {height: 100%;}
 .fill-tabs .ant-tabs-content {height: 100%;}
 
-/* ===== 主工作区页签（仿桌面 IDE）：灰色外壳上的胶囊页签 + 白色圆角内容卡 ===== */
+/* ===== 主工作区页签（仿桌面 IDE）：画布上的胶囊页签 + 卡片化内容区 ===== */
 /* v6 页签导航有两种 DOM 包裹（> .ant-tabs-nav / > div > .ant-tabs-nav），两种都要命中 */
 .main-tabs.ant-tabs-card > .ant-tabs-nav,
 .main-tabs.ant-tabs-card > div > .ant-tabs-nav {
@@ -113,31 +227,31 @@ body.pane-resizing * {
 .main-tabs.ant-tabs-card > div > .ant-tabs-nav .ant-tabs-tab {
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   padding: 4px 12px;
   font-weight: 500;
   color: var(--text-2);
+  transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
 }
 .main-tabs.ant-tabs-card > .ant-tabs-nav .ant-tabs-tab:hover,
 .main-tabs.ant-tabs-card > div > .ant-tabs-nav .ant-tabs-tab:hover {
-  background: rgba(31, 35, 41, 0.05);
+  background: var(--bg-hover);
   color: var(--text-1);
 }
 .main-tabs.ant-tabs-card > .ant-tabs-nav .ant-tabs-tab-active,
 .main-tabs.ant-tabs-card > div > .ant-tabs-nav .ant-tabs-tab-active {
-  background: #fff;
-  border-color: var(--hairline);
+  background: var(--bg-card);
+  border-color: var(--border);
   color: var(--text-1);
-  box-shadow: 0 1px 2px rgba(31, 35, 41, 0.06);
 }
 /* antd 默认给活动页签文字上主色；桌面工具页签用中性深色 */
 .main-tabs.ant-tabs-card > .ant-tabs-nav .ant-tabs-tab-active .ant-tabs-tab-btn { color: inherit; }
 .main-tabs > .ant-tabs-body-holder,
 .main-tabs > div > .ant-tabs-body-holder {
   margin: 0 12px 12px;
-  background: #fff;
-  border: 1px solid var(--hairline);
-  border-radius: 8px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
 }
 .main-tabs > .ant-tabs-body-holder > .ant-tabs-body > .ant-tabs-content,
 .main-tabs > div > .ant-tabs-body-holder > .ant-tabs-body > .ant-tabs-content { padding: 12px; }
@@ -154,39 +268,52 @@ body.pane-resizing * {
   z-index: 2;
 }
 .col-resizer:hover,
-.col-resizer:active { background: rgba(53, 116, 240, 0.35); }
+.col-resizer:active { background: var(--accent-ring); }
 th.ant-table-selection-column .col-resizer,
 .ant-table-thead > tr > th:last-child .col-resizer { display: none; }
 body.col-resizing, body.col-resizing * { cursor: col-resize !important; }
 
-/* 数据表单元格右键菜单（fixed 定位单例，DataGrid 控制） */
+/* 数据表单元格右键菜单（fixed 定位单例，DataGrid 控制位置与 transform-origin）：
+   从光标点 150ms 长出来（规范菜单配方） */
+@keyframes ctx-menu-in {
+  from { opacity: 0; transform: scale(.95); }
+}
 .ctx-menu {
-  background: #fff;
-  border: 1px solid var(--hairline);
-  border-radius: 6px;
-  box-shadow: 0 6px 16px rgba(31, 35, 41, 0.10);
-  padding: 4px;
+  background: var(--bg-card);
+  border-radius: var(--r-xl);
+  box-shadow: var(--shadow-pop);
+  padding: 6px;
   min-width: 150px;
   z-index: 1001;
-  font-size: 12.5px;
+  font-size: 13px;
+  animation: ctx-menu-in var(--dur-2) var(--ease-out);
 }
 .ctx-item {
-  padding: 5px 10px;
-  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--r-sm);
   cursor: pointer;
+  color: var(--text-1);
+  transition: background-color var(--dur-1) var(--ease-out);
 }
-.ctx-item:hover { background: rgba(31, 35, 41, 0.05); }
+.ctx-item:hover { background: var(--bg-hover); }
+
+/* 数据表格单元格用等宽字体（规范：数据密集界面——紧凑、等宽），新增行草稿输入框跟随 */
+.mono-grid .ant-table-tbody > tr > td { font-family: var(--font-mono); font-size: 12px; }
+.mono-grid .ant-table-tbody .ant-input { font-family: var(--font-mono); font-size: 12px; }
 
 /* 确认弹窗里的 SQL 预览块 */
 .sql-preview {
   max-height: 220px;
   overflow: auto;
   margin: 0;
-  background: #f7f8fa;
-  border: 1px solid var(--hairline);
-  border-radius: 6px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
   padding: 8px 10px;
-  font-family: var(--mono);
+  font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.55;
 }
@@ -196,9 +323,9 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; }
    聚焦不换任何样式——光标本身就是焦点指示，卡片描边保持静止；
    卡内输入/下拉也不画 antd 聚焦光圈，否则与卡片描边叠出多层框 */
 .ai-composer {
-  background: #fff;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
 }
 .ai-composer .ant-input:focus,
 .ai-composer .ant-input-focused,
@@ -208,8 +335,8 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; }
   outline: none !important;
 }
 .ai-bubble-user {
-    background: #e9effd;
-    border-radius: 10px;
+    background: var(--accent-dim);
+    border-radius: var(--r-md);
     padding: 6px 10px;
     max-width: 100%;
     white-space: pre-wrap;
@@ -223,40 +350,53 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; }
 .ai-md ul, .ai-md ol { margin: 6px 0; padding-left: 20px; }
 .ai-md blockquote { margin: 6px 0; padding: 2px 10px; border-left: 3px solid var(--border); color: var(--text-2); }
 .ai-md table { border-collapse: collapse; margin: 8px 0; max-width: 100%; display: block; overflow-x: auto; }
-.ai-md th, .ai-md td { border: 1px solid var(--hairline); padding: 4px 8px; font-size: 12px; }
-.ai-md th { background: #fafbfc; }
+.ai-md th, .ai-md td { border: 1px solid var(--border); padding: 4px 8px; font-size: 12px; }
+.ai-md th { background: var(--bg-inset); }
 .ai-md :not(pre) > code {
-    background: #f0f2f5;
+    background: var(--bg-active);
     border-radius: 4px;
     padding: 1px 5px;
     font-size: 12px;
-    font-family: var(--mono);
+    font-family: var(--font-mono);
 }
 .ai-pre { position: relative; margin: 8px 0; }
 .ai-pre pre {
-    background: #f7f8fa;
-    border: 1px solid var(--hairline);
-    border-radius: 6px;
+    background: var(--bg-inset);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
     padding: 10px 12px;
     overflow-x: auto;
     font-size: 12px;
-    font-family: var(--mono);
+    font-family: var(--font-mono);
     margin: 0;
 }
 .ai-copy {
     position: absolute;
     top: 6px;
     right: 6px;
-    border: 1px solid var(--border);
-    background: #fff;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-card);
+    color: var(--text-2);
     border-radius: 4px;
     font-size: 12px;
     padding: 1px 8px;
     cursor: pointer;
     opacity: 0;
-    transition: opacity 0.12s;
+    transition: opacity var(--dur-1);
 }
 .ai-pre:hover .ai-copy { opacity: 1; }
-.ai-reasoning { border: 1px dashed var(--border); border-radius: 6px; padding: 4px 10px; margin: 6px 0; }
+.ai-copy:hover { color: var(--text-1); }
+.ai-reasoning { border: 1px dashed var(--border); border-radius: var(--r-sm); padding: 4px 10px; margin: 6px 0; }
 .ai-reasoning summary { cursor: pointer; color: var(--text-2); font-size: 12px; user-select: none; }
 .ai-reasoning-body { color: var(--text-2); font-size: 12px; white-space: pre-wrap; margin: 6px 0 2px; }
+
+/* ===== CodeMirror 语法高亮（默认高亮是亮色底调的固定色，暗色下会发闷；
+   这里用主题令牌重上色，.cm-editor 前缀抬优先级） ===== */
+.cm-editor .tok-keyword { color: var(--tok-kw); }
+.cm-editor .tok-string, .cm-editor .tok-special { color: var(--tok-str); }
+.cm-editor .tok-number, .cm-editor .tok-atom, .cm-editor .tok-bool { color: var(--tok-num); }
+.cm-editor .tok-comment, .cm-editor .tok-meta { color: var(--tok-com); }
+.cm-editor .tok-variableName.tok-definition { color: var(--tok-def); }
+.cm-editor .tok-propertyName { color: var(--tok-prop); }
+.cm-editor .tok-typeName, .cm-editor .tok-className { color: var(--tok-type); }
+.cm-editor .tok-operator, .cm-editor .tok-punctuation, .cm-editor .tok-bracket { color: var(--tok-op); }

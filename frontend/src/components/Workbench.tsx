@@ -188,7 +188,7 @@ function ResultPane({r}: { r: StmtResult }) {
             dataIndex: ['cells', ci],
             ellipsis: true,
             render: (v: unknown) => v == null
-                ? <span style={{color: '#bfbfbf'}}>NULL</span>
+                ? <span style={{color: 'var(--text-3)'}}>NULL</span>
                 : String(v),
         }))
         return (
@@ -198,6 +198,7 @@ function ResultPane({r}: { r: StmtResult }) {
                     {r.truncated && <Tag color="orange">已截断至前 {rows.length} 行</Tag>}
                 </Space>
                 <Table
+                    className="mono-grid"
                     size="small"
                     columns={columns}
                     dataSource={dataSource}

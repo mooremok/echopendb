@@ -64,8 +64,7 @@ function dsNode(ds: DataSource, loading: boolean): ObjNode {
                     {ds.type === 'mysql' ? 'MySQL' : 'SQLite'}
                 </Tag>
                 <span style={{overflow: 'hidden', textOverflow: 'ellipsis'}}>{ds.name}</span>
-                {loading && <LoadingOutlined style={{color: 'var(--primary)'}}/>}
-            </span>
+                {loading && <LoadingOutlined style={{color: 'var(--primary)'}}/>}            </span>
         ),
     }
 }
@@ -78,7 +77,7 @@ function dbNode(dsId: string, name: string): ObjNode {
         isLeaf: false,
         title: (
             <span>
-                <DatabaseOutlined style={{marginRight: 4, color: '#8c8c8c'}}/>
+                <DatabaseOutlined style={{marginRight: 4, color: 'var(--text-3)'}}/>
                 {name}
             </span>
         ),
@@ -88,8 +87,8 @@ function dbNode(dsId: string, name: string): ObjNode {
 function tableNode(dsId: string, dbName: string, t: TableInfo): ObjNode {
     const isView = t.type === 'view'
     const icon = isView
-        ? <EyeOutlined style={{marginRight: 4, color: '#8c8c8c'}}/>
-        : <TableOutlined style={{marginRight: 4, color: '#8c8c8c'}}/>
+        ? <EyeOutlined style={{marginRight: 4, color: 'var(--text-3)'}}/>
+        : <TableOutlined style={{marginRight: 4, color: 'var(--text-3)'}}/>
     const label = <span>{icon}{t.name}</span>
     return {
         key: `ds:${dsId}/db:${dbName}/t:${t.name}`,
@@ -113,7 +112,7 @@ function columnNode(m: TableMeta, key: string, c: ColumnInfo): ObjNode {
             >
                 {c.key === 'PRI' && <Tag color="gold" style={{marginInlineEnd: 0}}>PK</Tag>}
                 <span>{c.name}</span>
-                <span style={{color: '#bfbfbf', fontSize: 12}}>{c.type}</span>
+                <span style={{color: 'var(--text-3)', fontSize: 12}}>{c.type}</span>
             </span>
         ),
     }
@@ -367,7 +366,7 @@ const ObjectTree = memo(forwardRef<TreeHandle, Props>(function ObjectTree(
                 allowClear
                 style={{margin: '8px 0'}}
                 placeholder="过滤已加载的节点"
-                prefix={<SearchOutlined style={{color: '#bfbfbf'}}/>}
+                prefix={<SearchOutlined style={{color: 'var(--text-3)'}}/>}
                 value={search}
                 onChange={e => setSearch(e.target.value)}
             />

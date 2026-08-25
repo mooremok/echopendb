@@ -23,7 +23,8 @@ func main() {
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},
-		BackgroundColour: &options.RGBA{R: 255, G: 255, B: 255, A: 1},
+		// 窗口底色 = 默认暗色主题的画布色 #111010，避免启动/缩放时闪白
+		BackgroundColour: &options.RGBA{R: 17, G: 16, B: 15, A: 1},
 		OnStartup:        app.startup,
 		Bind: []interface{}{
 			app,
