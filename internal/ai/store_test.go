@@ -342,6 +342,33 @@ func TestChatStateRoundtrip(t *testing.T) {
 	}
 }
 
+// 工作台状态后端透传持久化：无存档 nil，往返内容不变，空值显式拒绝
+func TestWorkbenchStateRoundtrip(t *testing.T) {
+	s := newTestStore(t)
+	got, err := s.WorkbenchState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != nil {
+		t.Fatalf("无存档应返回 nil，got %+v", got)
+	}
+	want := map[string]any{"v": float64(1), "doc": "SELECT 1;", "activeKey": "0"}
+	if err := s.SaveWorkbenchState(want); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.WorkbenchState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, ok := got.(map[string]any)
+	if !ok || m["doc"] != "SELECT 1;" || m["v"] != float64(1) {
+		t.Fatalf("往返不一致，got %+v", got)
+	}
+	if err := s.SaveWorkbenchState(nil); err == nil {
+		t.Fatal("空状态应报错")
+	}
+}
+
 // v1 旧文件（单一消息流）读入时自动包装成一个会话并落盘 v2；
 // 包装会话再次保存时 updatedAt 应沿用迁移时间而非重置为 now；
 // v1 的裸表名选择无 ds/db 信息，迁移时丢弃

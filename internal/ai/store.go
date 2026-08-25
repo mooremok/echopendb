@@ -588,3 +588,33 @@ func deriveTitle(msgs []ChatMessage) string {
 	}
 	return ""
 }
+
+// WorkbenchState 上次的 SQL 工作台状态（无存档返回 nil，前端用空态）。
+// 内容结构由前端定义与演进（含 v 版本号），后端只透传持久化——它没有
+// chat.json 那类需要后端维护的不变量（时间/标题/role），建模只会双份维护
+func (s *Store) WorkbenchState() (any, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := os.ReadFile(filepath.Join(s.dir, "workbench.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("读取工作台状态失败: %w", err)
+	}
+	var v any
+	if err := json.Unmarshal(b, &v); err != nil {
+		return nil, fmt.Errorf("解析工作台状态失败: %w", err)
+	}
+	return v, nil
+}
+
+// SaveWorkbenchState 整份覆盖保存 SQL 工作台状态
+func (s *Store) SaveWorkbenchState(v any) error {
+	if v == nil {
+		return errors.New("工作台状态不能为空")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return writeJSON(filepath.Join(s.dir, "workbench.json"), v)
+}

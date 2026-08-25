@@ -528,6 +528,24 @@ func (a *App) SaveAiChatState(s ai.ChatState) error {
 	return st.SaveChatState(s)
 }
 
+// GetWorkbenchState 上次的 SQL 工作台状态（无存档返回 null）
+func (a *App) GetWorkbenchState() (any, error) {
+	st, err := a.ensureAiStore()
+	if err != nil {
+		return nil, err
+	}
+	return st.WorkbenchState()
+}
+
+// SaveWorkbenchState 整份覆盖保存 SQL 工作台状态（结构由前端定义演进，后端只持久化）
+func (a *App) SaveWorkbenchState(v any) error {
+	st, err := a.ensureAiStore()
+	if err != nil {
+		return err
+	}
+	return st.SaveWorkbenchState(v)
+}
+
 // GetTableDDL 单表建表语句，AI 上下文注入用
 func (a *App) GetTableDDL(dsID, dbName, tableName string) (string, error) {
 	conn, ds, err := a.getConn(dsID, "")

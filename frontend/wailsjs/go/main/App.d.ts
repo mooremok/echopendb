@@ -39,6 +39,8 @@ export function GetTableDDL(arg1:string,arg2:string,arg3:string):Promise<string>
 
 export function GetTableInfo(arg1:string,arg2:string,arg3:string):Promise<meta.TableDetail>;
 
+export function GetWorkbenchState():Promise<any>;
+
 export function ListCollations(arg1:string):Promise<Array<meta.CollationInfo>>;
 
 export function ListColumns(arg1:string,arg2:string,arg3:string):Promise<Array<meta.ColumnInfo>>;
@@ -70,6 +72,8 @@ export function SaveDataSource(arg1:datasource.DataSource):Promise<datasource.Da
 export function SaveSkill(arg1:ai.Skill):Promise<ai.Skill>;
 
 export function SaveSqlFav(arg1:sqlfav.Fav):Promise<sqlfav.Fav>;
+
+export function SaveWorkbenchState(arg1:any):Promise<void>;
 
 export function TestAiProvider(arg1:string,arg2:string):Promise<void>;
 

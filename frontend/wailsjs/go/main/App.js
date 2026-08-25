@@ -66,6 +66,10 @@ export function GetTableInfo(arg1, arg2, arg3) {
   return window['go']['main']['App']['GetTableInfo'](arg1, arg2, arg3);
 }
 
+export function GetWorkbenchState() {
+  return window['go']['main']['App']['GetWorkbenchState']();
+}
+
 export function ListCollations(arg1) {
   return window['go']['main']['App']['ListCollations'](arg1);
 }
@@ -128,6 +132,10 @@ export function SaveSkill(arg1) {
 
 export function SaveSqlFav(arg1) {
   return window['go']['main']['App']['SaveSqlFav'](arg1);
+}
+
+export function SaveWorkbenchState(arg1) {
+  return window['go']['main']['App']['SaveWorkbenchState'](arg1);
 }
 
 export function TestAiProvider(arg1, arg2) {
