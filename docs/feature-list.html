@@ -217,7 +217,7 @@
     <tr><td class="feature">数据库驱动接入</td><td>MySQL 用 go-sql-driver/mysql，SQLite 用纯 Go 驱动（modernc.org/sqlite，免 CGO，三平台均可直接编译、可交叉编译）。</td><td><span class="badge p0">P0</span></td></tr>
     <tr><td class="feature">统一错误传递</td><td>后端错误结构化返回前端（Go error → 前端提示），SQL 错误展示原始报错信息。</td><td><span class="badge p0">P0</span></td></tr>
     <tr><td class="feature">跨平台工程约束</td><td>配置与数据存放各系统标准目录（os.UserConfigDir），路径统一用 filepath 处理；不引入平台特定 API，确需时用 build tags 隔离，保证 Windows / macOS / Linux 三平台从第一天起可构建。</td><td><span class="badge p0">P0</span></td></tr>
-    <tr><td class="feature">三平台打包</td><td>各平台产物轻量（约 10MB 量级）：Windows 单 exe（WebView2）、macOS dmg（WKWebView）、Linux 二进制 / AppImage（webkit2gtk 作为系统依赖，缺装时给出安装提示）。</td><td><span class="badge p0">P0</span></td></tr>
+    <tr><td class="feature">三平台打包</td><td>各平台产物轻量（Windows 实测约 17MB）：Windows 单 exe（WebView2）、macOS dmg（WKWebView）、Linux 二进制 / AppImage（webkit2gtk 作为系统依赖，缺装时给出安装提示）。</td><td><span class="badge p0">P0</span></td></tr>
     <tr><td class="feature">主布局与主题</td><td>三栏布局：左侧对象树、中间工作区（SQL/表数据）、右侧 AI 面板；UI 风格参考 Chat2DB。</td><td><span class="badge p0">P0</span></td></tr>
     <tr><td class="feature">端口策略</td><td>产品形态不启任何本地端口（Wails Bind 直连）；开发期 dev server 固定绑定冷门端口且只监听 127.0.0.1（如前端 Vite 用 37173，避开常见的 5173/3000），未来新增本地服务一律从 30000–40000 段选取并在 readme 登记，避免与本地其他服务冲突。</td><td><span class="badge p0">P0</span></td></tr>
     <tr><td class="feature">CI 多平台构建</td><td>GitHub Actions 三平台矩阵构建，tag 时自动发布各平台产物到 Release，开源协作的基础。</td><td><span class="badge p1">P1</span></td></tr>
