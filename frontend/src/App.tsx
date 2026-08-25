@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react'
 import type {CSSProperties, PointerEvent as ReactPointerEvent} from 'react'
 import {Alert, Button, Input, Layout, Modal, Space, Tabs, Tooltip, Typography, App as AntApp} from 'antd'
-import {MoonOutlined, SunOutlined} from '@ant-design/icons'
+import {MoonOutlined, SettingOutlined, SunOutlined} from '@ant-design/icons'
 import {api, errMsg, EventsOn, WindowMinimise, WindowToggleMaximise, Quit, WindowIsMaximised} from './api'
 import type {DataSource} from './api'
 import {useTheme} from './theme'
@@ -17,7 +17,7 @@ import TableDesigner from './components/TableDesigner'
 import DbUserForm from './components/DbUserForm'
 import AiPanel from './components/AiPanel'
 import type {AiTarget} from './components/AiPanel'
-import AiSettingsView from './components/AiSettingsView'
+import SettingsView from './components/SettingsView'
 
 const {Content} = Layout
 
@@ -44,8 +44,8 @@ export default function App() {
     const [aiWidth, setAiWidth] = useState(() => loadPaneWidth('aiWidth', 280, 640, 320))
     const [tableTabs, setTableTabs] = useState<TableTab[]>([])
     const [activeTab, setActiveTab] = useState('sql')
-    // AI 设置专用页（可关闭的中心页签，取代原设置弹窗）
-    const [aiSettingsOpen, setAiSettingsOpen] = useState(false)
+    // 系统设置专用页（可关闭的中心页签）：左侧分区导航，AI 设置是其中一项
+    const [settingsOpen, setSettingsOpen] = useState(false)
     const [createTarget, setCreateTarget] = useState<{ dsId: string; dbName: string } | null>(null)
     const [renameTarget, setRenameTarget] = useState<TableTarget | null>(null)
     const [renameValue, setRenameValue] = useState('')
@@ -325,6 +325,17 @@ export default function App() {
                 <Typography.Text strong>EchoOpenDB</Typography.Text>
                 <span style={{flex: 1}}/>
                 <span style={{'--wails-draggable': 'no-drag'} as CSSProperties}>
+                    <Tooltip title="系统设置">
+                        <Button
+                            size="small"
+                            type="text"
+                            icon={<SettingOutlined/>}
+                            onClick={() => {
+                                setSettingsOpen(true)
+                                setActiveTab('settings')
+                            }}
+                        />
+                    </Tooltip>
                     <Tooltip title={mode === 'dark' ? '切换到浅色主题' : '切换到深色主题'}>
                         <Button
                             size="small"
@@ -381,8 +392,8 @@ export default function App() {
                     onChange={setActiveTab}
                     onEdit={(key, action) => {
                         if (action === 'remove') {
-                            if (key === 'ai') {
-                                setAiSettingsOpen(false)
+                            if (key === 'settings') {
+                                setSettingsOpen(false)
                             } else {
                                 setTableTabs(prev => prev.filter(x => x.key !== key))
                             }
@@ -396,10 +407,10 @@ export default function App() {
                             closable: false,
                             children: <Workbench ref={workbenchRef} dataSources={dataSources} onTargetChange={setWbTarget}/>,
                         },
-                        ...(aiSettingsOpen ? [{
-                            key: 'ai',
-                            label: 'AI 设置',
-                            children: <AiSettingsView/>,
+                        ...(settingsOpen ? [{
+                            key: 'settings',
+                            label: '系统设置',
+                            children: <SettingsView/>,
                         }] : []),
                         ...tableTabs.map(t => ({
                             key: t.key,
@@ -426,8 +437,8 @@ export default function App() {
                 background: 'var(--bg-panel)', borderLeft: '1px solid var(--border)', overflow: 'hidden',
             }}>
                 <AiPanel target={aiTarget} onOpenSettings={() => {
-                    setAiSettingsOpen(true)
-                    setActiveTab('ai')
+                    setSettingsOpen(true)
+                    setActiveTab('settings')
                 }} onRunSQL={sql => {
                     if (!aiTarget) return
                     // 结果落到 SQL 工作台：切过去并把执行目标对齐到 AI 用的目标
