@@ -87,9 +87,13 @@ func TestStreamChatCancel(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fl := w.(http.Flusher)
 		for i := 0; ; i++ {
+			select {
+			case <-r.Context().Done(): // 客户端断开即停；不看断开的无限写会让 Close() 在 Windows 上永久等待
+				return
+			case <-time.After(20 * time.Millisecond):
+			}
 			fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":\"%d\"}}]}\n\n", i)
 			fl.Flush()
-			time.Sleep(20 * time.Millisecond)
 		}
 	}))
 	defer srv.Close()
