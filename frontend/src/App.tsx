@@ -16,6 +16,7 @@ import TableDesigner from './components/TableDesigner'
 import DbUserForm from './components/DbUserForm'
 import AiPanel from './components/AiPanel'
 import type {AiTarget} from './components/AiPanel'
+import AiSettingsView from './components/AiSettingsView'
 
 const {Content} = Layout
 
@@ -42,6 +43,8 @@ export default function App() {
     const [aiWidth, setAiWidth] = useState(() => loadPaneWidth('aiWidth', 280, 640, 320))
     const [tableTabs, setTableTabs] = useState<TableTab[]>([])
     const [activeTab, setActiveTab] = useState('sql')
+    // AI 设置专用页（可关闭的中心页签，取代原设置弹窗）
+    const [aiSettingsOpen, setAiSettingsOpen] = useState(false)
     const [createTarget, setCreateTarget] = useState<{ dsId: string; dbName: string } | null>(null)
     const [renameTarget, setRenameTarget] = useState<TableTarget | null>(null)
     const [renameValue, setRenameValue] = useState('')
@@ -334,7 +337,11 @@ export default function App() {
                     onChange={setActiveTab}
                     onEdit={(key, action) => {
                         if (action === 'remove') {
-                            setTableTabs(prev => prev.filter(x => x.key !== key))
+                            if (key === 'ai') {
+                                setAiSettingsOpen(false)
+                            } else {
+                                setTableTabs(prev => prev.filter(x => x.key !== key))
+                            }
                             setActiveTab(prev => (prev === key ? 'sql' : prev))
                         }
                     }}
@@ -345,6 +352,11 @@ export default function App() {
                             closable: false,
                             children: <Workbench ref={workbenchRef} dataSources={dataSources} onTargetChange={setWbTarget}/>,
                         },
+                        ...(aiSettingsOpen ? [{
+                            key: 'ai',
+                            label: 'AI 设置',
+                            children: <AiSettingsView/>,
+                        }] : []),
                         ...tableTabs.map(t => ({
                             key: t.key,
                             label: `${t.tableName}${t.isView ? '（视图）' : ''}`,
@@ -369,7 +381,10 @@ export default function App() {
                 width: aiWidth, flex: 'none', position: 'relative',
                 background: 'var(--bg-panel)', borderLeft: '1px solid var(--border)', overflow: 'hidden',
             }}>
-                <AiPanel target={aiTarget} onRunSQL={sql => {
+                <AiPanel target={aiTarget} onOpenSettings={() => {
+                    setAiSettingsOpen(true)
+                    setActiveTab('ai')
+                }} onRunSQL={sql => {
                     if (!aiTarget) return
                     // 结果落到 SQL 工作台：切过去并把执行目标对齐到 AI 用的目标
                     setActiveTab('sql')

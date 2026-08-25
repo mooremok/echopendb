@@ -1,7 +1,12 @@
 package ai
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+
+	"echopendb/internal/datasource"
 )
 
 func newTestStore(t *testing.T) *Store {
@@ -13,37 +18,104 @@ func newTestStore(t *testing.T) *Store {
 	return st
 }
 
-func TestSettingsRoundtrip(t *testing.T) {
+func TestProviderConfigRoundtrip(t *testing.T) {
 	s := newTestStore(t)
-	got, key, err := s.Settings()
+	// 全新安装：默认 deepseek，注册表内供应商全部未配置
+	cfg, err := s.AiConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if key != "" || got.HasKey {
-		t.Fatal("未保存过 Key 时 HasKey 应为 false")
+	if cfg.Active != "deepseek" || len(cfg.Providers) != len(Providers()) {
+		t.Fatalf("got active=%s providers=%d", cfg.Active, len(cfg.Providers))
 	}
 
-	if err := s.SaveSettings("deepseek", "deepseek-v4-flash", true, "sk-abc"); err != nil {
+	// 保存两家配置；Key 留空 = 沿用已存
+	if err := s.SaveProvider("glm", "glm-5.3", false, "sk-glm"); err != nil {
 		t.Fatal(err)
 	}
-	got, key, err = s.Settings()
-	if err != nil {
+	if err := s.SaveProvider("glm", "glm-5", true, ""); err != nil {
 		t.Fatal(err)
 	}
-	if !got.HasKey || key != "sk-abc" || got.Model != "deepseek-v4-flash" || !got.Thinking {
-		t.Fatalf("got %+v key=%q", got, key)
+	if err := s.SaveProvider("kimi", "kimi-k3", false, "sk-kimi"); err != nil {
+		t.Fatal(err)
 	}
 
-	// Key 留空 = 沿用旧 Key
-	if err := s.SaveSettings("deepseek", "deepseek-v4-pro", false, ""); err != nil {
-		t.Fatal(err)
-	}
-	got, key, err = s.Settings()
+	cfg, err = s.AiConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.HasKey || key != "sk-abc" || got.Model != "deepseek-v4-pro" || got.Thinking {
-		t.Fatalf("got %+v key=%q", got, key)
+	byID := map[string]ProviderInfo{}
+	for _, p := range cfg.Providers {
+		byID[p.ID] = p
+	}
+	if !byID["glm"].HasKey || byID["glm"].Model != "glm-5" || !byID["glm"].ThinkingOn {
+		t.Fatalf("glm 配置往返不一致，got %+v", byID["glm"])
+	}
+	if byID["kimi"].Model != "kimi-k3" || byID["kimi"].ThinkingOn {
+		t.Fatalf("kimi 不支持思考开关，ThinkingOn 应恒 false，got %+v", byID["kimi"])
+	}
+	if byID["minimax"].HasKey || byID["minimax"].Model != "" {
+		t.Fatalf("未配置的供应商应为空态，got %+v", byID["minimax"])
+	}
+
+	// 未配齐 Key/模型不能设为当前；配齐后切换生效
+	if err := s.UseProvider("minimax"); err == nil {
+		t.Fatal("未配置就切换应报错")
+	}
+	if err := s.UseProvider("glm"); err != nil {
+		t.Fatal(err)
+	}
+	act, err := s.Active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if act.Provider.ID != "glm" || act.Model != "glm-5" || !act.Thinking || act.APIKey != "sk-glm" {
+		t.Fatalf("got %+v", act)
+	}
+	if key, err := s.ProviderKey("kimi"); err != nil || key != "sk-kimi" {
+		t.Fatalf("ProviderKey 应解出已存 Key，got %q err=%v", key, err)
+	}
+	if _, err := s.ProviderKey("openai"); err == nil {
+		t.Fatal("未配置 Key 应显式报错")
+	}
+	if err := s.SaveProvider("nope", "m", false, "k"); err == nil {
+		t.Fatal("未知供应商应报错")
+	}
+}
+
+func TestAiFileV1Migration(t *testing.T) {
+	s := newTestStore(t)
+	enc, err := datasource.Encrypt(s.key, []byte("sk-legacy"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v1 := `{"version":1,"provider":"deepseek","model":"deepseek-v4-pro","thinking":false,"apiKeyEnc":"` + enc + `"}`
+	if err := os.WriteFile(filepath.Join(s.dir, "ai.json"), []byte(v1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// v1 单一配置迁移到 deepseek 名下，Key/模型/思考开关原样带过来
+	act, err := s.Active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if act.Provider.ID != "deepseek" || act.Model != "deepseek-v4-pro" || act.Thinking || act.APIKey != "sk-legacy" {
+		t.Fatalf("v1 迁移结果不对，got %+v", act)
+	}
+
+	// 任意一次保存都会把文件升到 v2，旧 Key 不丢
+	if err := s.SaveProvider("kimi", "kimi-k3", false, "sk-new"); err != nil {
+		t.Fatal(err)
+	}
+	if key, err := s.ProviderKey("deepseek"); err != nil || key != "sk-legacy" {
+		t.Fatalf("升级 v2 后旧 Key 应保留，got %q err=%v", key, err)
+	}
+	b, err := os.ReadFile(filepath.Join(s.dir, "ai.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"version": 2`) || strings.Contains(string(b), `"apiKeyEnc":"`+enc+`"`) {
+		t.Fatalf("应写出 v2 且顶层不再有 v1 字段，got %s", b)
 	}
 }
 

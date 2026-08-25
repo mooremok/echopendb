@@ -339,29 +339,64 @@ func (a *App) ensureAiStore() (*ai.Store, error) {
 	return st, nil
 }
 
-// GetAiSettings AI 设置（不含明文 Key，HasKey 只表示是否已配置）
-func (a *App) GetAiSettings() (ai.Settings, error) {
+// GetAiConfig 供应商管理页数据：注册表（端点/常用模型/能力）+ 每家已保存的 Key 状态与所选模型
+func (a *App) GetAiConfig() (ai.AiConfig, error) {
 	st, err := a.ensureAiStore()
 	if err != nil {
-		return ai.Settings{}, err
+		return ai.AiConfig{}, err
 	}
-	s, _, err := st.Settings()
-	return s, err
+	return st.AiConfig()
 }
 
-// SaveAiSettings 保存 AI 设置；apiKey 留空表示沿用已保存的 Key
-func (a *App) SaveAiSettings(s ai.Settings, apiKey string) error {
+// SaveAiProvider 保存某供应商的模型与思考开关；apiKey 留空表示沿用已保存的 Key
+func (a *App) SaveAiProvider(id, model string, thinking bool, apiKey string) error {
 	st, err := a.ensureAiStore()
 	if err != nil {
 		return err
 	}
-	if s.Provider != "deepseek" {
-		return errors.New("当前仅支持 DeepSeek 供应商")
+	return st.SaveProvider(id, strings.TrimSpace(model), thinking, strings.TrimSpace(apiKey))
+}
+
+// UseAiProvider 切换当前使用的供应商（需已配 Key 和模型）
+func (a *App) UseAiProvider(id string) error {
+	st, err := a.ensureAiStore()
+	if err != nil {
+		return err
 	}
-	if strings.TrimSpace(s.Model) == "" {
-		return errors.New("模型名不能为空")
+	return st.UseProvider(id)
+}
+
+// TestAiProvider 测供应商连通性；apiKey 留空则用已保存的 Key（都没配置则显式报错）。
+// 模型优先用该供应商已配置的，其次注册表第一个常用模型；只发 max_tokens=1 的最省请求
+func (a *App) TestAiProvider(id, apiKey string) error {
+	st, err := a.ensureAiStore()
+	if err != nil {
+		return err
 	}
-	return st.SaveSettings(s.Provider, strings.TrimSpace(s.Model), s.Thinking, strings.TrimSpace(apiKey))
+	p, err := ai.FindProvider(id)
+	if err != nil {
+		return err
+	}
+	cfg, err := st.AiConfig()
+	if err != nil {
+		return err
+	}
+	model := ""
+	for _, info := range cfg.Providers {
+		if info.ID == id {
+			model = info.Model
+			break
+		}
+	}
+	if model == "" {
+		model = p.Models[0]
+	}
+	if apiKey == "" {
+		if apiKey, err = st.ProviderKey(id); err != nil {
+			return err
+		}
+	}
+	return ai.PingProvider(p.BaseURL, apiKey, model)
 }
 
 // ListSkills 全部技能（对话时由前端注入系统提示）
@@ -432,15 +467,9 @@ func (a *App) AiChat(cid string, messages []ai.Message) error {
 	if err != nil {
 		return err
 	}
-	settings, key, err := st.Settings()
+	act, err := st.Active()
 	if err != nil {
 		return err
-	}
-	if !settings.HasKey {
-		return errors.New("未配置 API Key，请先在 AI 设置里填写")
-	}
-	if settings.Model == "" {
-		return errors.New("未配置模型，请先在 AI 设置里选择")
 	}
 	if cid == "" {
 		return errors.New("会话 id 不能为空")
@@ -457,7 +486,7 @@ func (a *App) AiChat(cid string, messages []ai.Message) error {
 		cancel()
 	}()
 
-	err = ai.StreamChat(ctx, key, settings.Model, settings.Thinking, messages, func(ch ai.Chunk) {
+	err = ai.StreamChat(ctx, act.Provider.BaseURL, act.APIKey, act.Model, act.Provider.Thinking && act.Thinking, messages, func(ch ai.Chunk) {
 		ch.CID = cid
 		runtime.EventsEmit(a.ctx, "ai:chunk", ch)
 	})

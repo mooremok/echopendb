@@ -4,8 +4,7 @@ import {Alert, App as AntApp, Button, Empty, Input, Select, Spin, Tooltip, Typog
 import {ClearOutlined, ArrowUpOutlined, RobotOutlined, RightOutlined, StopOutlined, SettingOutlined} from '@ant-design/icons'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import {api, errMsg, ai, EventsOn, AiSettings, AiSkill} from '../api'
-import AiSettingsModal, {MODEL_OPTIONS, PROVIDER_OPTIONS} from './AiSettingsModal'
+import {api, errMsg, ai, EventsOn, AiConfig, AiSkill} from '../api'
 
 // AI 面板的表上下文：跟随当前活跃页签（表页签带表名，SQL 工作台只带数据源/库）
 export interface AiTarget {
@@ -33,11 +32,14 @@ interface AiChunk {
     error?: string
 }
 
-export default function AiPanel({target, onRunSQL}: {target: AiTarget | null, onRunSQL?: (sql: string) => void}) {
+export default function AiPanel({target, onRunSQL, onOpenSettings}: {
+    target: AiTarget | null
+    onRunSQL?: (sql: string) => void
+    onOpenSettings: () => void
+}) {
     const {message, modal} = AntApp.useApp()
-    const [settings, setSettings] = useState<AiSettings | null>(null)
+    const [cfg, setCfg] = useState<AiConfig | null>(null)
     const [skills, setSkills] = useState<AiSkill[]>([])
-    const [settingsOpen, setSettingsOpen] = useState(false)
     const [selected, setSelected] = useState<string[]>([])
     const [tableOpts, setTableOpts] = useState<{value: string, label: string}[]>([])
     const [msgs, setMsgs] = useState<ChatMsg[]>([])
@@ -50,7 +52,7 @@ export default function AiPanel({target, onRunSQL}: {target: AiTarget | null, on
     const listRef = useRef<HTMLDivElement>(null)
 
     const refresh = () => {
-        api.getAiSettings().then(setSettings).catch(e => message.error(errMsg(e)))
+        api.getAiConfig().then(setCfg).catch(e => message.error(errMsg(e)))
         api.listSkills().then(setSkills).catch(e => message.error(errMsg(e)))
     }
 
@@ -133,9 +135,9 @@ export default function AiPanel({target, onRunSQL}: {target: AiTarget | null, on
     async function send() {
         const text = input.trim()
         if (!text || streaming) return
-        if (!settings?.hasKey || !settings.model) {
+        if (!cur?.hasKey || !cur.model) {
             message.warning('先在 AI 设置里配置 API Key 和模型')
-            setSettingsOpen(true)
+            onOpenSettings()
             return
         }
         const aid = crypto.randomUUID()
@@ -204,8 +206,10 @@ export default function AiPanel({target, onRunSQL}: {target: AiTarget | null, on
         ddlCache.current.clear()
     }
 
-    const hasKey = settings !== null && settings.hasKey
-    const ready = hasKey && settings.model !== ''
+    // 当前供应商（多供应商各自存 Key/模型，切换即时生效）
+    const cur = cfg?.providers.find(p => p.id === cfg.active)
+    const hasKey = cur !== undefined && cur.hasKey
+    const ready = hasKey && cur.model !== ''
 
     // SQL 代码块的「执行」：确认窗展示语句 + 目标库表，写操作给重要提示，确认后落到 SQL 工作台
     function openSqlConfirm(sql: string) {
@@ -236,15 +240,28 @@ export default function AiPanel({target, onRunSQL}: {target: AiTarget | null, on
             onOk: () => onRunSQL?.(sql),
         })
     }
-    // 面板上直接切换渠道/模型：立即落盘（Key 传空沿用已保存的），下次启动自动带出
-    async function applyPick(patch: {provider?: string, model?: string}) {
-        if (!settings) return
-        const next = {...settings, ...patch}
+    // 面板上直接切换供应商/模型：立即落盘（Key 传空沿用已保存的），下次启动自动带出
+    async function switchProvider(id: string) {
+        const p = cfg?.providers.find(x => x.id === id)
+        if (!p) return
+        if (!p.hasKey || !p.model) {
+            message.warning(`「${p.name}」还没配好 Key 或模型，先在 AI 设置里完成配置`)
+            onOpenSettings()
+            return
+        }
         try {
-            await api.saveAiSettings(new AiSettings({
-                provider: next.provider, model: next.model, thinking: next.thinking,
-            }), '')
-            setSettings(next)
+            await api.useAiProvider(id)
+            refresh()
+        } catch (e) {
+            message.error(errMsg(e))
+        }
+    }
+
+    async function pickModel(m: string) {
+        if (!cur) return
+        try {
+            await api.saveAiProvider(cur.id, m, cur.thinkingOn, '')
+            refresh()
         } catch (e) {
             message.error(errMsg(e))
         }
@@ -260,7 +277,7 @@ export default function AiPanel({target, onRunSQL}: {target: AiTarget | null, on
                             disabled={msgs.length === 0 && !streaming}/>
                 </Tooltip>
                 <Tooltip title="AI 设置与技能">
-                    <Button size="small" type="text" icon={<SettingOutlined/>} onClick={() => setSettingsOpen(true)}/>
+                    <Button size="small" type="text" icon={<SettingOutlined/>} onClick={onOpenSettings}/>
                 </Tooltip>
             </div>
             <div style={{padding: '0 12px 8px'}}>
@@ -291,9 +308,9 @@ export default function AiPanel({target, onRunSQL}: {target: AiTarget | null, on
                     ) : (
                         <div style={{marginTop: 96, textAlign: 'center'}}>
                             <Typography.Paragraph type="secondary">
-                                先配置 DeepSeek API Key 才能对话（Key 本地加密存储）
+                                先配置任一供应商的 API Key 才能对话（Key 本地加密存储）
                             </Typography.Paragraph>
-                            <Button type="primary" icon={<SettingOutlined/>} onClick={() => setSettingsOpen(true)}>
+                            <Button type="primary" icon={<SettingOutlined/>} onClick={onOpenSettings}>
                                 打开 AI 设置
                             </Button>
                         </div>
@@ -325,10 +342,10 @@ export default function AiPanel({target, onRunSQL}: {target: AiTarget | null, on
                             size="small"
                             variant="borderless"
                             style={{width: 96}}
-                            value={settings?.provider || 'deepseek'}
-                            options={PROVIDER_OPTIONS}
+                            value={cfg?.active}
+                            options={(cfg?.providers ?? []).map(p => ({value: p.id, label: p.name}))}
                             disabled={!hasKey}
-                            onChange={p => void applyPick({provider: p})}
+                            onChange={p => void switchProvider(p)}
                         />
                         <Select
                             size="small"
@@ -336,10 +353,10 @@ export default function AiPanel({target, onRunSQL}: {target: AiTarget | null, on
                             showSearch
                             style={{minWidth: 150, maxWidth: 220, flex: 'none'}}
                             placeholder="选择模型"
-                            value={settings?.model || undefined}
-                            options={[...new Set([settings?.model, ...MODEL_OPTIONS].filter(Boolean))].map(m => ({value: m, label: m}))}
+                            value={cur?.model || undefined}
+                            options={[...new Set([cur?.model, ...(cur?.models ?? [])].filter(Boolean))].map(m => ({value: m, label: m}))}
                             disabled={!hasKey}
-                            onChange={m => void applyPick({model: m})}
+                            onChange={m => void pickModel(m)}
                         />
                         <div style={{flex: 1}}/>
                         {streaming ? (
@@ -355,13 +372,6 @@ export default function AiPanel({target, onRunSQL}: {target: AiTarget | null, on
                     </div>
                 </div>
             </div>
-            <AiSettingsModal
-                open={settingsOpen}
-                onClose={() => {
-                    setSettingsOpen(false)
-                    refresh()
-                }}
-            />
         </div>
     )
 }

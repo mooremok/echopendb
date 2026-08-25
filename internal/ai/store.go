@@ -16,12 +16,33 @@ import (
 	"echopendb/internal/datasource"
 )
 
-// Settings AI 设置的对外形态（不含明文 Key，HasKey 只表示是否已配置）
-type Settings struct {
-	Provider string `json:"provider"` // 目前仅 deepseek
-	Model    string `json:"model"`
-	Thinking bool   `json:"thinking"` // DeepSeek 思考模式
-	HasKey   bool   `json:"hasKey"`
+// Settings 已由按供应商独立配置的 AiConfig 取代（v2）
+
+// ProviderInfo 供应商注册信息 + 用户配置（不含明文 Key）
+type ProviderInfo struct {
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	BaseURL    string   `json:"baseUrl"`
+	Models     []string `json:"models"`
+	Thinking   bool     `json:"thinking"`   // 供应商是否支持思考模式开关
+	KeyURL     string   `json:"keyUrl"`
+	Model      string   `json:"model"`      // 已选模型，未配置为空
+	ThinkingOn bool     `json:"thinkingOn"` // 用户的思考模式开关（仅 Thinking=true 时有意义）
+	HasKey     bool     `json:"hasKey"`
+}
+
+// AiConfig 全部供应商配置与当前使用哪一个
+type AiConfig struct {
+	Active    string         `json:"active"`
+	Providers []ProviderInfo `json:"providers"`
+}
+
+// ActiveAI 当前供应商调用 AI 所需的全部信息（含解密 Key，仅后端使用）
+type ActiveAI struct {
+	Provider Provider
+	Model    string
+	APIKey   string
+	Thinking bool
 }
 
 // Skill 一段可复用的提示词，对话时自动注入系统提示
@@ -39,12 +60,23 @@ type Store struct {
 	mu  sync.Mutex
 }
 
-type settingsFile struct {
-	Version   int    `json:"version"`
-	Provider  string `json:"provider"`
+// providerState 某供应商已保存的配置（Key 加密落盘）
+type providerState struct {
+	APIKeyEnc string `json:"apiKeyEnc"`
 	Model     string `json:"model"`
 	Thinking  bool   `json:"thinking"`
-	ApiKeyEnc string `json:"apiKeyEnc"`
+}
+
+// aiFile ai.json 的落盘形态。v1 只有单一 provider/model/thinking/apiKeyEnc，
+// v2 按供应商独立保存；v1 字段仅用于读旧文件迁移（写 v2 时恒为空，omitempty 不写出）
+type aiFile struct {
+	Version   int                      `json:"version"`
+	Provider  string                   `json:"provider"` // 当前使用的供应商
+	Providers map[string]providerState `json:"providers"`
+
+	V1Model     string `json:"model,omitempty"`
+	V1Thinking  bool   `json:"thinking,omitempty"`
+	V1ApiKeyEnc string `json:"apiKeyEnc,omitempty"`
 }
 
 type skillsFile struct {
@@ -98,61 +130,155 @@ func writeJSON(path string, v any) error {
 	return nil
 }
 
-// Settings 返回设置与解密后的 API Key（Key 只在后端使用，不越过绑定层）
-func (s *Store) Settings() (Settings, string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := Settings{Provider: "deepseek", Thinking: true}
+// readAiLocked 读 ai.json 并完成 v1→v2 迁移（文件不存在 = 全新安装的空态）
+func (s *Store) readAiLocked() (aiFile, error) {
 	b, err := os.ReadFile(filepath.Join(s.dir, "ai.json"))
 	if errors.Is(err, os.ErrNotExist) {
-		return out, "", nil
+		return aiFile{Provider: "deepseek", Providers: map[string]providerState{}}, nil
 	}
 	if err != nil {
-		return out, "", fmt.Errorf("读取 AI 配置失败: %w", err)
+		return aiFile{}, fmt.Errorf("读取 AI 配置失败: %w", err)
 	}
-	var f settingsFile
+	var f aiFile
 	if err := json.Unmarshal(b, &f); err != nil {
-		return out, "", fmt.Errorf("解析 AI 配置失败: %w", err)
+		return aiFile{}, fmt.Errorf("解析 AI 配置失败: %w", err)
 	}
-	if f.Provider != "" {
-		out.Provider = f.Provider
-	}
-	out.Model = f.Model
-	out.Thinking = f.Thinking
-	if f.ApiKeyEnc != "" {
-		plain, err := datasource.Decrypt(s.key, f.ApiKeyEnc)
-		if err != nil {
-			return out, "", fmt.Errorf("解密 API Key 失败: %w", err)
+	if f.Providers == nil { // v1：单一配置归到当时唯一的供应商名下
+		p := f.Provider
+		if p == "" {
+			p = "deepseek"
 		}
-		out.HasKey = true
-		return out, string(plain), nil
+		f.Providers = map[string]providerState{p: {
+			APIKeyEnc: f.V1ApiKeyEnc, Model: f.V1Model, Thinking: f.V1Thinking,
+		}}
+		f.Provider = p
 	}
-	return out, "", nil
+	return f, nil
 }
 
-// SaveSettings 保存设置；apiKey 留空表示沿用已保存的 Key
-func (s *Store) SaveSettings(provider, model string, thinking bool, apiKey string) error {
+func (s *Store) writeAiLocked(f aiFile) error {
+	f.Version = 2
+	if f.Provider == "" {
+		f.Provider = "deepseek"
+	}
+	return writeJSON(filepath.Join(s.dir, "ai.json"), f)
+}
+
+// AiConfig 注册表与用户配置的合并视图（前端渲染供应商管理页用）
+func (s *Store) AiConfig() (AiConfig, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	f := settingsFile{Version: 1, Provider: provider, Model: model, Thinking: thinking}
-	path := filepath.Join(s.dir, "ai.json")
-	b, err := os.ReadFile(path)
-	if err == nil {
-		var old settingsFile
-		if json.Unmarshal(b, &old) == nil {
-			f.ApiKeyEnc = old.ApiKeyEnc
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("读取 AI 配置失败: %w", err)
+	f, err := s.readAiLocked()
+	if err != nil {
+		return AiConfig{}, err
 	}
+	list := Providers()
+	out := AiConfig{Active: f.Provider, Providers: make([]ProviderInfo, 0, len(list))}
+	for _, p := range list {
+		st, saved := f.Providers[p.ID]
+		out.Providers = append(out.Providers, ProviderInfo{
+			ID: p.ID, Name: p.Name, BaseURL: p.BaseURL, Models: p.Models,
+			Thinking: p.Thinking, KeyURL: p.KeyURL,
+			Model:      st.Model,
+			ThinkingOn: p.Thinking && (!saved || st.Thinking), // 未保存过时默认开
+			HasKey:     st.APIKeyEnc != "",
+		})
+	}
+	return out, nil
+}
+
+// SaveProvider 保存某供应商的模型与思考开关；apiKey 留空表示沿用已保存的 Key
+func (s *Store) SaveProvider(id, model string, thinking bool, apiKey string) error {
+	if _, err := FindProvider(id); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.readAiLocked()
+	if err != nil {
+		return err
+	}
+	st := f.Providers[id]
+	st.Model, st.Thinking = model, thinking
 	if apiKey != "" {
 		enc, err := datasource.Encrypt(s.key, []byte(apiKey))
 		if err != nil {
 			return fmt.Errorf("加密 API Key 失败: %w", err)
 		}
-		f.ApiKeyEnc = enc
+		st.APIKeyEnc = enc
 	}
-	return writeJSON(path, f)
+	f.Providers[id] = st
+	return s.writeAiLocked(f)
+}
+
+// UseProvider 切换当前使用的供应商（需已配 Key 和模型）
+func (s *Store) UseProvider(id string) error {
+	if _, err := FindProvider(id); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.readAiLocked()
+	if err != nil {
+		return err
+	}
+	st := f.Providers[id]
+	if st.APIKeyEnc == "" {
+		return errors.New("该供应商还没配置 API Key")
+	}
+	if st.Model == "" {
+		return errors.New("该供应商还没选择模型")
+	}
+	f.Provider = id
+	return s.writeAiLocked(f)
+}
+
+// ProviderKey 某供应商已保存的 API Key（未配置时显式报错）
+func (s *Store) ProviderKey(id string) (string, error) {
+	if _, err := FindProvider(id); err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.readAiLocked()
+	if err != nil {
+		return "", err
+	}
+	st := f.Providers[id]
+	if st.APIKeyEnc == "" {
+		return "", errors.New("该供应商还没配置 API Key")
+	}
+	key, err := datasource.Decrypt(s.key, st.APIKeyEnc)
+	if err != nil {
+		return "", fmt.Errorf("解密 API Key 失败: %w", err)
+	}
+	return string(key), nil
+}
+
+// Active 当前供应商的调用信息（Key 解密后返回，只在本包与 App 层使用，不越过绑定层）
+func (s *Store) Active() (ActiveAI, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.readAiLocked()
+	if err != nil {
+		return ActiveAI{}, err
+	}
+	p, err := FindProvider(f.Provider)
+	if err != nil {
+		return ActiveAI{}, err
+	}
+	st := f.Providers[f.Provider]
+	if st.APIKeyEnc == "" {
+		return ActiveAI{}, errors.New("当前供应商未配置 API Key，请先在 AI 设置里填写")
+	}
+	if st.Model == "" {
+		return ActiveAI{}, errors.New("当前供应商未选择模型，请先在 AI 设置里选择")
+	}
+	key, err := datasource.Decrypt(s.key, st.APIKeyEnc)
+	if err != nil {
+		return ActiveAI{}, fmt.Errorf("解密 API Key 失败: %w", err)
+	}
+	return ActiveAI{Provider: p, Model: st.Model, APIKey: string(key), Thinking: st.Thinking}, nil
 }
 
 // Skills 全部技能

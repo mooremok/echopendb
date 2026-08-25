@@ -38,8 +38,8 @@ export function GetAiChatState() {
   return window['go']['main']['App']['GetAiChatState']();
 }
 
-export function GetAiSettings() {
-  return window['go']['main']['App']['GetAiSettings']();
+export function GetAiConfig() {
+  return window['go']['main']['App']['GetAiConfig']();
 }
 
 export function GetTableDDL(arg1, arg2, arg3) {
@@ -86,8 +86,8 @@ export function SaveAiChatState(arg1) {
   return window['go']['main']['App']['SaveAiChatState'](arg1);
 }
 
-export function SaveAiSettings(arg1, arg2) {
-  return window['go']['main']['App']['SaveAiSettings'](arg1, arg2);
+export function SaveAiProvider(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['SaveAiProvider'](arg1, arg2, arg3, arg4);
 }
 
 export function SaveDataSource(arg1) {
@@ -98,8 +98,16 @@ export function SaveSkill(arg1) {
   return window['go']['main']['App']['SaveSkill'](arg1);
 }
 
+export function TestAiProvider(arg1, arg2) {
+  return window['go']['main']['App']['TestAiProvider'](arg1, arg2);
+}
+
 export function TestDataSource(arg1) {
   return window['go']['main']['App']['TestDataSource'](arg1);
+}
+
+export function UseAiProvider(arg1) {
+  return window['go']['main']['App']['UseAiProvider'](arg1);
 }
 
 export function WriteClientLog(arg1) {

@@ -1,5 +1,65 @@
 export namespace ai {
 	
+	export class ProviderInfo {
+	    id: string;
+	    name: string;
+	    baseUrl: string;
+	    models: string[];
+	    thinking: boolean;
+	    keyUrl: string;
+	    model: string;
+	    thinkingOn: boolean;
+	    hasKey: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProviderInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.baseUrl = source["baseUrl"];
+	        this.models = source["models"];
+	        this.thinking = source["thinking"];
+	        this.keyUrl = source["keyUrl"];
+	        this.model = source["model"];
+	        this.thinkingOn = source["thinkingOn"];
+	        this.hasKey = source["hasKey"];
+	    }
+	}
+	export class AiConfig {
+	    active: string;
+	    providers: ProviderInfo[];
+	
+	    static createFrom(source: any = {}) {
+	        return new AiConfig(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.active = source["active"];
+	        this.providers = this.convertValues(source["providers"], ProviderInfo);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class ChatMessage {
 	    role: string;
 	    content: string;
@@ -62,24 +122,7 @@ export namespace ai {
 	        this.content = source["content"];
 	    }
 	}
-	export class Settings {
-	    provider: string;
-	    model: string;
-	    thinking: boolean;
-	    hasKey: boolean;
 	
-	    static createFrom(source: any = {}) {
-	        return new Settings(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.provider = source["provider"];
-	        this.model = source["model"];
-	        this.thinking = source["thinking"];
-	        this.hasKey = source["hasKey"];
-	    }
-	}
 	export class Skill {
 	    id: string;
 	    name: string;

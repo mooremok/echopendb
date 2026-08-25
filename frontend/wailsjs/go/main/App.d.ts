@@ -24,7 +24,7 @@ export function ExecuteSQL(arg1:string,arg2:string,arg3:string):Promise<Array<sq
 
 export function GetAiChatState():Promise<ai.ChatState>;
 
-export function GetAiSettings():Promise<ai.Settings>;
+export function GetAiConfig():Promise<ai.AiConfig>;
 
 export function GetTableDDL(arg1:string,arg2:string,arg3:string):Promise<string>;
 
@@ -48,12 +48,16 @@ export function PickSQLiteFile():Promise<string>;
 
 export function SaveAiChatState(arg1:ai.ChatState):Promise<void>;
 
-export function SaveAiSettings(arg1:ai.Settings,arg2:string):Promise<void>;
+export function SaveAiProvider(arg1:string,arg2:string,arg3:boolean,arg4:string):Promise<void>;
 
 export function SaveDataSource(arg1:datasource.DataSource):Promise<datasource.DataSource>;
 
 export function SaveSkill(arg1:ai.Skill):Promise<ai.Skill>;
 
+export function TestAiProvider(arg1:string,arg2:string):Promise<void>;
+
 export function TestDataSource(arg1:datasource.DataSource):Promise<void>;
+
+export function UseAiProvider(arg1:string):Promise<void>;
 
 export function WriteClientLog(arg1:string):Promise<void>;

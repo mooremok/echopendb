@@ -10,10 +10,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 )
-
-// BaseURL DeepSeek OpenAI 兼容端点；测试里会被改写到本地 mock
-var BaseURL = "https://api.deepseek.com"
 
 // Message 一轮对话消息（role: system | user | assistant）
 type Message struct {
@@ -33,19 +31,23 @@ type Chunk struct {
 }
 
 // StreamChat 发起流式对话，每个增量调用一次 onChunk（CID 留给调用层填）。
+// baseURL 为供应商的 OpenAI 兼容端点（不含 /chat/completions）；
+// thinking=true 时请求携带思考模式开关（仅支持 thinking.type 的供应商传 true）。
 // ctx 取消时立即停止并返回 nil（视作正常打断）。
-func StreamChat(ctx context.Context, apiKey, model string, thinking bool, msgs []Message, onChunk func(Chunk)) error {
+func StreamChat(ctx context.Context, baseURL, apiKey, model string, thinking bool, msgs []Message, onChunk func(Chunk)) error {
 	reqBody := map[string]any{
 		"model":    model,
 		"messages": msgs,
 		"stream":   true,
-		"thinking": map[string]string{"type": map[bool]string{true: "enabled", false: "disabled"}[thinking]},
+	}
+	if thinking {
+		reqBody["thinking"] = map[string]string{"type": "enabled"}
 	}
 	b, err := json.Marshal(reqBody)
 	if err != nil {
 		return fmt.Errorf("构造请求失败: %w", err)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, BaseURL+"/chat/completions", bytes.NewReader(b))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/chat/completions", bytes.NewReader(b))
 	if err != nil {
 		return fmt.Errorf("构造请求失败: %w", err)
 	}
@@ -116,4 +118,41 @@ func errMessage(b []byte) string {
 		return e.Error.Message
 	}
 	return string(b)
+}
+
+// PingProvider 测供应商连通性与 Key 有效性：发一条 max_tokens=1 的最省请求。
+// HTTP 200 = 通过；401/403 = Key 问题；其余状态码带出响应原文（多为模型名/参数问题，
+// 说明网络与认证已通），由调用方展示给用户判断。
+func PingProvider(baseURL, apiKey, model string) error {
+	body, err := json.Marshal(map[string]any{
+		"model":      model,
+		"messages":   []Message{{Role: "user", Content: "ping"}},
+		"max_tokens": 1,
+		"stream":     false,
+	})
+	if err != nil {
+		return fmt.Errorf("构造请求失败: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/chat/completions", bytes.NewReader(body))
+	if err != nil {
+		return fmt.Errorf("构造请求失败: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+apiKey)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("连接失败: %w", err)
+	}
+	defer resp.Body.Close()
+	msg, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<10))
+	switch {
+	case resp.StatusCode == http.StatusOK:
+		return nil
+	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
+		return fmt.Errorf("API Key 无效或无权限（HTTP %d）：%s", resp.StatusCode, errMessage(msg))
+	default:
+		return fmt.Errorf("接口返回 HTTP %d：%s", resp.StatusCode, errMessage(msg))
+	}
 }

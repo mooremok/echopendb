@@ -8,7 +8,7 @@ import {
     DeleteSkill,
     ExecuteSQL,
     GetAiChatState,
-    GetAiSettings,
+    GetAiConfig,
     GetTableDDL,
     GetTableInfo,
     ListCollations,
@@ -20,10 +20,12 @@ import {
     ListTables,
     PickSQLiteFile,
     SaveAiChatState,
-    SaveAiSettings,
+    SaveAiProvider,
     SaveDataSource,
     SaveSkill,
+    TestAiProvider,
     TestDataSource,
+    UseAiProvider,
     WriteClientLog,
 } from '../wailsjs/go/main/App'
 import {ai, datasource, ddl, meta, sqlrun} from '../wailsjs/go/models'
@@ -35,8 +37,8 @@ export type IndexInfo = meta.IndexInfo
 export type TableDetail = meta.TableDetail
 export type CollationInfo = meta.CollationInfo
 export type StmtResult = sqlrun.StmtResult
-export const AiSettings = ai.Settings
-export type AiSettings = ai.Settings
+export type AiConfig = ai.AiConfig
+export type ProviderInfo = ai.ProviderInfo
 export const AiSkill = ai.Skill
 export type AiSkill = ai.Skill
 export {datasource, meta, ddl, ai}
@@ -73,8 +75,10 @@ export const api = {
     buildDataChanges: BuildDataChanges,
     buildDbUser: BuildDbUser,
     listCollations: ListCollations,
-    getAiSettings: GetAiSettings,
-    saveAiSettings: SaveAiSettings,
+    getAiConfig: GetAiConfig,
+    saveAiProvider: SaveAiProvider,
+    useAiProvider: UseAiProvider,
+    testAiProvider: TestAiProvider,
     getAiChatState: GetAiChatState,
     saveAiChatState: SaveAiChatState,
     listSkills: ListSkills,

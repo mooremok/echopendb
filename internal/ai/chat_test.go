@@ -51,12 +51,9 @@ func TestStreamChat(t *testing.T) {
 		`data: [DONE]`,
 	})
 	defer srv.Close()
-	old := BaseURL
-	BaseURL = srv.URL
-	defer func() { BaseURL = old }()
 
 	var reasoning, delta string
-	err := StreamChat(context.Background(), "sk-test", "deepseek-v4-flash", true,
+	err := StreamChat(context.Background(), srv.URL, "sk-test", "deepseek-v4-flash", true,
 		[]Message{{Role: "user", Content: "hi"}},
 		func(c Chunk) {
 			reasoning += c.Reasoning
@@ -73,11 +70,8 @@ func TestStreamChat(t *testing.T) {
 func TestStreamChatHTTPError(t *testing.T) {
 	srv := sseServer(t, nil)
 	defer srv.Close()
-	old := BaseURL
-	BaseURL = srv.URL
-	defer func() { BaseURL = old }()
 
-	err := StreamChat(context.Background(), "sk-wrong", "deepseek-v4-flash", true, nil, func(Chunk) {})
+	err := StreamChat(context.Background(), srv.URL, "sk-wrong", "deepseek-v4-flash", true, nil, func(Chunk) {})
 	if err == nil || !strings.Contains(err.Error(), "401") || !strings.Contains(err.Error(), "api key is invalid") {
 		t.Fatalf("应带出状态码与接口报错原文，got %v", err)
 	}
@@ -97,17 +91,13 @@ func TestStreamChatCancel(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	old := BaseURL
-	BaseURL = srv.URL
-	defer func() { BaseURL = old }()
-
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
 		time.Sleep(100 * time.Millisecond)
 		cancel()
 	}()
 	start := time.Now()
-	err := StreamChat(ctx, "sk-test", "deepseek-v4-flash", true, nil, func(Chunk) {})
+	err := StreamChat(ctx, srv.URL, "sk-test", "deepseek-v4-flash", true, nil, func(Chunk) {})
 	if err != nil {
 		t.Fatalf("ctx 取消应返回 nil，got %v", err)
 	}
