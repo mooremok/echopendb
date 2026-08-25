@@ -490,7 +490,8 @@ const AiPanel = forwardRef<AiPanelHandle, {target: AiTarget | null, onRunSQL?: (
                                                      onRunSQL={target ? openSqlConfirm : undefined}/>)
                 )}
             </div>
-            <div style={{padding: 12, borderTop: '1px solid var(--hairline)', background: 'var(--chrome-bg)'}}>
+            {/* 输入区铺满面板宽度（无外边距），上缘分隔线见 .ai-composer 的 border-top */}
+            <div>
                 <div className="ai-composer">
                     {/* 上下文 chip 行（紧贴输入框上方）：库 chip = 表清单摘要，表 chip = 完整 DDL；
                         「+」只能加当前库的表，跨库走对象树右键 */}
@@ -527,7 +528,7 @@ const AiPanel = forwardRef<AiPanelHandle, {target: AiTarget | null, onRunSQL?: (
                         value={input}
                         onChange={e => setInput(e.target.value)}
                         autoSize={{minRows: 3, maxRows: 12}}
-                        style={{padding: '8px 10px 2px'}}
+                        style={{padding: '8px 12px 2px'}}
                         placeholder={hasKey ? '输入问题，Enter 发送，Shift+Enter 换行' : '未配置 API Key，点右上角齿轮完成配置'}
                         disabled={!hasKey}
                         onPressEnter={e => {
@@ -537,7 +538,7 @@ const AiPanel = forwardRef<AiPanelHandle, {target: AiTarget | null, onRunSQL?: (
                             void send()
                         }}
                     />
-                    <div style={{display: 'flex', alignItems: 'center', gap: 2, padding: '2px 6px 6px 8px'}}>
+                    <div style={{display: 'flex', alignItems: 'center', gap: 2, padding: '2px 8px 8px 10px'}}>
                         <Select
                             size="small"
                             variant="borderless"

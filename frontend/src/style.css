@@ -375,13 +375,13 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; }
 .win-btn-close:active { background: var(--err); color: #fff; }
 
 /* ---- AI 面板 ---- */
-/* 输入卡：大号无边框输入区 + 底部工具行（渠道/模型/发送）。
-   聚焦不换任何样式——光标本身就是焦点指示，卡片描边保持静止；
-   卡内输入/下拉也不画 antd 聚焦光圈，否则与卡片描边叠出多层框 */
+/* 输入区：铺满面板宽度的通栏（无圆角无外边距），上缘一条发丝线与消息区分隔；
+   暗色下 --bg-input 比 --bg-panel 亮一档，形成底部输入条的识别。
+   聚焦不换任何样式——光标本身就是焦点指示；
+   卡内输入/下拉也不画 antd 聚焦光圈，否则与通栏叠出多层框 */
 .ai-composer {
   background: var(--bg-input);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-md);
+  border-top: 1px solid var(--hairline);
 }
 .ai-composer .ant-input:focus,
 .ai-composer .ant-input-focused,
@@ -416,13 +416,13 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; }
 /* 上下文 chip：antd Tag 主题适配，图标与文字同色系、稍紧凑 */
 .ai-ctx-chip { display: inline-flex; align-items: center; gap: 4px; margin-inline-end: 0; }
 
-/* 上下文 chip 行：输入卡顶部，与输入区之间由 TextArea 自带留白分隔 */
+/* 上下文 chip 行：输入通栏顶部，缩进与消息区（12px）对齐 */
 .ai-ctx-row {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
   align-items: center;
-  padding: 8px 10px 0;
+  padding: 8px 12px 0;
 }
 
 /* ---- 输入面：antd 输入框/数字框/日期时间选择器/下拉选择统一走输入令牌，禁用态换禁用面。
