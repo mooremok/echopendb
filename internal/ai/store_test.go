@@ -251,16 +251,22 @@ func TestChatStateRoundtrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(st.Messages) != 0 || len(st.Tables) != 0 {
+	if len(st.Sessions) != 0 {
 		t.Fatalf("未保存过时应为空态，got %+v", st)
 	}
 
+	// 会话 1：无标题，保存时后端按首条用户消息补；会话 2：前端已带标题则沿用
 	want := ChatState{
-		Messages: []ChatMessage{
-			{Role: "user", Content: "这两张表怎么关联？"},
-			{Role: "assistant", Content: "用 order_id 关联。", Reasoning: "先看 DDL"},
+		Sessions: []ChatSession{
+			{ID: "s1", Messages: []ChatMessage{
+				{Role: "user", Content: "这两张表怎么关联？"},
+				{Role: "assistant", Content: "用 order_id 关联。", Reasoning: "先看 DDL"},
+			}, Tables: []string{"orders", "order_items"}},
+			{ID: "s2", Title: "自定义标题", Messages: []ChatMessage{
+				{Role: "user", Content: "写个迁移 SQL"},
+			}},
 		},
-		Tables: []string{"orders", "order_items"},
+		ActiveID: "s1",
 	}
 	if err := s.SaveChatState(want); err != nil {
 		t.Fatal(err)
@@ -269,20 +275,109 @@ func TestChatStateRoundtrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Messages) != 2 || got.Messages[1] != want.Messages[1] || len(got.Tables) != 2 || got.Tables[0] != "orders" {
+	if len(got.Sessions) != 2 || got.ActiveID != "s1" {
 		t.Fatalf("往返不一致，got %+v", got)
 	}
+	s1 := got.Sessions[0]
+	if len(s1.Messages) != 2 || s1.Messages[1] != want.Sessions[0].Messages[1] || len(s1.Tables) != 2 {
+		t.Fatalf("会话内容往返不一致，got %+v", s1)
+	}
+	if s1.Title != "这两张表怎么关联？" {
+		t.Fatalf("空标题应由后端按首条用户消息补，got %q", s1.Title)
+	}
+	if got.Sessions[1].Title != "自定义标题" {
+		t.Fatalf("已有标题不应被覆盖，got %q", got.Sessions[1].Title)
+	}
+	if s1.UpdatedAt.IsZero() {
+		t.Fatal("新会话的 updatedAt 应由后端填")
+	}
+	firstUpdated := s1.UpdatedAt
 
-	// 非法 role 必须显式拒绝，且不落盘
-	bad := ChatState{Messages: []ChatMessage{{Role: "system", Content: "x"}}}
-	if err := s.SaveChatState(bad); err == nil {
-		t.Fatal("role=system 应报错")
+	// 再次保存：已存在会话沿用原 updatedAt，前端不传时间也不会归零
+	want.Sessions[0].Messages = append(want.Sessions[0].Messages, ChatMessage{Role: "user", Content: "再加个索引"})
+	if err := s.SaveChatState(want); err != nil {
+		t.Fatal(err)
 	}
 	got, err = s.ChatState()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Messages) != 2 {
+	if !got.Sessions[0].UpdatedAt.Equal(firstUpdated) {
+		t.Fatalf("已存在会话应沿用原 updatedAt，got %v want %v", got.Sessions[0].UpdatedAt, firstUpdated)
+	}
+
+	// 非法 role / 空会话 id / 重复 id / 悬空 activeId 必须显式拒绝，且不落盘
+	bad := ChatState{Sessions: []ChatSession{
+		{ID: "x", Messages: []ChatMessage{{Role: "system", Content: "x"}}},
+	}}
+	if err := s.SaveChatState(bad); err == nil {
+		t.Fatal("role=system 应报错")
+	}
+	if err := s.SaveChatState(ChatState{Sessions: []ChatSession{{Messages: nil}}}); err == nil {
+		t.Fatal("会话 id 为空应报错")
+	}
+	if err := s.SaveChatState(ChatState{Sessions: []ChatSession{{ID: "dup"}, {ID: "dup"}}}); err == nil {
+		t.Fatal("会话 id 重复应报错")
+	}
+	if err := s.SaveChatState(ChatState{Sessions: want.Sessions, ActiveID: "nope"}); err == nil {
+		t.Fatal("activeId 指向不存在的会话应报错")
+	}
+	got, err = s.ChatState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Sessions) != 2 || len(got.Sessions[0].Messages) != 3 {
 		t.Fatalf("被拒绝的保存不应影响已存内容，got %+v", got)
+	}
+}
+
+// v1 旧文件（单一消息流）读入时自动包装成一个会话并落盘 v2；
+// 包装会话再次保存时 updatedAt 应沿用迁移时间而非重置为 now
+func TestChatStateV1Migration(t *testing.T) {
+	s := newTestStore(t)
+	path := filepath.Join(s.dir, "chat.json")
+	if err := os.WriteFile(path, []byte(`{"version":1,"messages":[`+
+		`{"role":"user","content":"帮我看看 orders 表\n第二行"},{"role":"assistant","content":"好"}`+
+		`],"tables":["orders"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	migrated, err := s.ChatState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(migrated.Sessions) != 1 {
+		t.Fatalf("v1 应迁移成 1 个会话，got %+v", migrated)
+	}
+	ms := migrated.Sessions[0]
+	if ms.ID == "" || ms.Title != "帮我看看 orders 表" || len(ms.Tables) != 1 || ms.UpdatedAt.IsZero() {
+		t.Fatalf("迁移会话字段不完整，got %+v", ms)
+	}
+	// 迁移必须立即落盘 v2（否则下次保存重新迁移生成不同 id，时间匹配不回）
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"version": 2`) {
+		t.Fatalf("迁移后文件应为 v2，got %s", b)
+	}
+	// 再读一次：id 稳定
+	again, err := s.ChatState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Sessions[0].ID != ms.ID {
+		t.Fatalf("迁移会话 id 应稳定，got %q want %q", again.Sessions[0].ID, ms.ID)
+	}
+	// 保存（前端不传时间）：迁移会话沿用迁移时的 updatedAt
+	again.Sessions[0].Messages = append(again.Sessions[0].Messages, ChatMessage{Role: "user", Content: "继续"})
+	if err := s.SaveChatState(again); err != nil {
+		t.Fatal(err)
+	}
+	final, err := s.ChatState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !final.Sessions[0].UpdatedAt.Equal(ms.UpdatedAt) {
+		t.Fatalf("迁移会话保存后 updatedAt 应沿用，got %v want %v", final.Sessions[0].UpdatedAt, ms.UpdatedAt)
 	}
 }

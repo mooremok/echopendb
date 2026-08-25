@@ -1,7 +1,8 @@
 import {isValidElement, useEffect, useRef, useState} from 'react'
 import type {ReactNode} from 'react'
-import {Alert, App as AntApp, Button, Empty, Input, Select, Spin, Tooltip, Typography} from 'antd'
-import {ClearOutlined, ArrowUpOutlined, RightOutlined} from '@ant-design/icons'
+import {Alert, App as AntApp, Button, Dropdown, Empty, Input, Select, Spin, Tooltip, Typography} from 'antd'
+import type {MenuProps} from 'antd'
+import {ClearOutlined, ArrowUpOutlined, RightOutlined, DownOutlined, PlusOutlined, DeleteOutlined} from '@ant-design/icons'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {api, errMsg, ai, EventsOn, AiConfig, AiSkill} from '../api'
@@ -23,6 +24,16 @@ interface ChatMsg {
     error?: string
 }
 
+// 前端内存中的一个会话：msgs 含仅前端字段（id/error，落盘时过滤），表上下文按会话独立；
+// updatedAt 是后端读出的 ISO 字符串，只用于显示与排序，回传时省略（wails 桥 time.Time 规则）
+interface ChatSession {
+    id: string
+    title: string
+    updatedAt: string
+    msgs: ChatMsg[]
+    selected: string[]
+}
+
 // Go 侧 ai:chunk 事件的负载
 interface AiChunk {
     cid: string
@@ -39,16 +50,21 @@ export default function AiPanel({target, onRunSQL}: {
     const {message, modal} = AntApp.useApp()
     const [cfg, setCfg] = useState<AiConfig | null>(null)
     const [skills, setSkills] = useState<AiSkill[]>([])
-    const [selected, setSelected] = useState<string[]>([])
+    const [sessions, setSessions] = useState<ChatSession[]>([])
+    const [activeId, setActiveId] = useState<string | null>(null)
     const [tableOpts, setTableOpts] = useState<{value: string, label: string}[]>([])
-    const [msgs, setMsgs] = useState<ChatMsg[]>([])
     const [input, setInput] = useState('')
     const [streaming, setStreaming] = useState(false)
     const cidRef = useRef('')
     const assistantIdRef = useRef('')
+    const chatSidRef = useRef('') // 本轮流式归属的会话 id：流式中切走会话，增量继续写入原会话
     const chatLoadedRef = useRef(false)
     const ddlCache = useRef(new Map<string, string>())
     const listRef = useRef<HTMLDivElement>(null)
+    // 当前会话（表上下文、消息列表、发送都作用于它）
+    const curSession = sessions.find(s => s.id === activeId) ?? null
+    const updateCur = (fn: (s: ChatSession) => ChatSession) =>
+        setSessions(prev => prev.map(s => s.id === activeId ? fn(s) : s))
 
     const refresh = () => {
         api.getAiConfig().then(setCfg).catch(e => message.error(errMsg(e)))
@@ -59,47 +75,64 @@ export default function AiPanel({target, onRunSQL}: {
     useEffect(() => {
         if (!(window as unknown as {runtime?: unknown}).runtime) return // 浏览器直开无 wails 桥
         refresh()
-        // 启动恢复：上次聊天记录与所选表上下文
+        // 启动恢复：载入全部会话，自动回到最近活跃的那个
         api.getAiChatState().then(st => {
             chatLoadedRef.current = true
-            if (st.messages.length > 0) {
+            const list: ChatSession[] = st.sessions.map(s => ({
+                id: s.id,
+                title: s.title,
+                updatedAt: typeof s.updatedAt === 'string' ? s.updatedAt : '',
                 // role 的 user/assistant 约束由后端保存时校验，这里直接按约定收窄
-                setMsgs(st.messages.map(m => ({
+                msgs: s.messages.map(m => ({
                     id: crypto.randomUUID(), role: m.role as ChatMsg['role'],
                     content: m.content, reasoning: m.reasoning,
-                })))
-            }
-            if (st.tables.length > 0) setSelected(st.tables)
+                })),
+                selected: [...s.tables],
+            }))
+            setSessions(list)
+            const savedOk = st.activeId !== '' && list.some(s => s.id === st.activeId)
+            setActiveId(savedOk ? st.activeId : (list.length > 0 ? latestSession(list).id : null))
         }).catch(e => message.error(errMsg(e)))
     }, [])
 
-    // 落盘：非流式状态下记录/选表有变化就写。流式中每个增量都会改 msgs，写盘留到流结束；
-    // 载入完成前不写，避免把刚读出的历史用空态覆盖掉
+    // 落盘：非流式状态下有变化就整体保存。流式中每个增量都会改 msgs，写盘留到流结束；
+    // 载入完成前不写，避免把刚读出的历史用空态覆盖掉。空会话不落盘（没有信息量，
+    // activeId 指向它时一并落空，下次启动由「取最近会话」兜底）
     useEffect(() => {
         if (!chatLoadedRef.current || streaming) return
+        const keep = sessions.filter(s => s.msgs.length > 0)
         api.saveAiChatState(new ai.ChatState({
-            messages: msgs.filter(m => m.content !== '' || m.reasoning !== undefined)
-                .map(m => ({role: m.role, content: m.content, reasoning: m.reasoning})),
-            tables: selected,
+            sessions: keep.map(s => ({
+                id: s.id, title: s.title,
+                messages: s.msgs.filter(m => m.content !== '' || m.reasoning !== undefined)
+                    .map(m => ({role: m.role, content: m.content, reasoning: m.reasoning})),
+                tables: s.selected,
+            })),
+            activeId: keep.some(s => s.id === activeId) ? (activeId ?? '') : '',
         })).catch(e => message.error(errMsg(e)))
-    }, [msgs, selected, streaming])
+    }, [sessions, activeId, streaming])
 
-    // 流式增量按 cid 路由到本轮的助手消息
+    // 流式增量按 cid 路由到本轮的助手消息；会话按 chatSidRef 定位（流式中切走不影响写入）
     useEffect(() => {
         if (!(window as unknown as {runtime?: unknown}).runtime) return // 浏览器直开无 wails 桥
         return EventsOn('ai:chunk', (ch: AiChunk) => {
             if (ch.cid !== cidRef.current) return
-            setMsgs(prev => prev.map(m => m.id !== assistantIdRef.current ? m : {
-                ...m,
-                content: m.content + (ch.delta ?? ''),
-                reasoning: (m.reasoning ?? '') + (ch.reasoning ?? ''),
-                error: ch.error ?? m.error,
+            const sid = chatSidRef.current
+            setSessions(prev => prev.map(s => s.id !== sid ? s : {
+                ...s,
+                msgs: s.msgs.map(m => m.id !== assistantIdRef.current ? m : {
+                    ...m,
+                    content: m.content + (ch.delta ?? ''),
+                    reasoning: (m.reasoning ?? '') + (ch.reasoning ?? ''),
+                    error: ch.error ?? m.error,
+                }),
             }))
             if (ch.done) setStreaming(false)
         })
     }, [])
 
-    // 表候选跟随数据源/库；切走后选中项里不在新库的自动清掉
+    // 表候选跟随数据源/库；切走后当前会话选中项里不在新库的自动清掉（切会话也会重跑，
+    // 顺带把老会话里失效的表清掉；其余会话靠发送时 DDL 取不到即跳过兜底）
     useEffect(() => {
         if (!target) return
         let alive = true
@@ -109,27 +142,30 @@ export default function AiPanel({target, onRunSQL}: {
                 value: t.name,
                 label: t.name + (t.type === 'view' ? '（视图）' : ''),
             })))
-            setSelected(prev => prev.filter(n => ts.some(t => t.name === n)))
+            setSessions(prev => prev.map(s => s.id !== activeId ? s
+                : {...s, selected: s.selected.filter(n => ts.some(t => t.name === n))}))
         }).catch(() => {
             if (alive) setTableOpts([])
         })
         return () => {
             alive = false
         }
-    }, [target?.dsId, target?.dbName])
+    }, [target?.dsId, target?.dbName, activeId])
 
-    // 当前活跃的表自动加入上下文（已在选择里则不动，保留用户手选的其他表）
+    // 当前活跃的表自动加入会话上下文（已在选择里则不动，保留用户手选的其他表）
     useEffect(() => {
-        if (target?.tableName) {
-            setSelected(prev => prev.includes(target.tableName!) ? prev : [target.tableName!, ...prev])
-        }
-    }, [target?.tableName])
+        if (!target?.tableName || !activeId) return
+        setSessions(prev => prev.map(s => s.id !== activeId ? s : ({
+            ...s,
+            selected: s.selected.includes(target.tableName!) ? s.selected : [target.tableName!, ...s.selected],
+        })))
+    }, [target?.tableName, activeId])
 
     // 新内容贴底
     useEffect(() => {
         const el = listRef.current
         if (el) el.scrollTop = el.scrollHeight
-    }, [msgs])
+    }, [curSession?.msgs])
 
     async function send() {
         const text = input.trim()
@@ -138,11 +174,32 @@ export default function AiPanel({target, onRunSQL}: {
             message.warning('先在系统设置 → AI 设置里配置 API Key 和模型')
             return
         }
+        // 没有活跃会话（全新安装 / 删光后直接发）就地新建，当前浏览的表直接作上下文
+        let sid = activeId ?? ''
+        let selTables: string[]
+        let priorMsgs: ChatMsg[]
+        const exist = sid !== '' ? sessions.find(s => s.id === sid) : undefined
+        if (exist) {
+            selTables = exist.selected
+            priorMsgs = exist.msgs
+        } else {
+            sid = crypto.randomUUID()
+            selTables = target?.tableName ? [target.tableName] : []
+            priorMsgs = []
+            setSessions(prev => [...prev, {
+                id: sid, title: '', updatedAt: '', msgs: [], selected: selTables,
+            }])
+            setActiveId(sid)
+        }
         const aid = crypto.randomUUID()
-        setMsgs(prev => [...prev,
-            {id: crypto.randomUUID(), role: 'user', content: text},
-            {id: aid, role: 'assistant', content: ''},
-        ])
+        const uid = crypto.randomUUID()
+        setSessions(prev => prev.map(s => s.id !== sid ? s : {
+            ...s,
+            msgs: [...s.msgs,
+                {id: uid, role: 'user', content: text},
+                {id: aid, role: 'assistant', content: ''},
+            ],
+        }))
         setInput('')
 
         // 系统提示：角色 + 方言 + 选中表的 DDL + 技能
@@ -151,9 +208,9 @@ export default function AiPanel({target, onRunSQL}: {
             target ? `用户正在管理 ${target.mysql ? 'MySQL' : 'SQLite'} 数据库，写 SQL 必须符合该方言。` : '',
             '用简体中文回答，输出 Markdown；SQL 语句放在 ```sql 代码块里。',
         ]
-        if (target && selected.length > 0) {
+        if (target && selTables.length > 0) {
             const ddls: string[] = []
-            for (const t of selected) {
+            for (const t of selTables) {
                 const key = `${target.dsId}/${target.dbName}/${t}`
                 let d = ddlCache.current.get(key)
                 if (d === undefined) {
@@ -171,7 +228,7 @@ export default function AiPanel({target, onRunSQL}: {
         if (skills.length > 0) {
             parts.push('## 技能（用户自定义提示词）\n' + skills.map(s => `### ${s.name}\n${s.content}`).join('\n\n'))
         }
-        const history = msgs.filter(m => !m.error && m.content !== '')
+        const history = priorMsgs.filter(m => !m.error && m.content !== '')
             .map(m => new ai.Message({role: m.role, content: m.content}))
         const payload = [
             new ai.Message({role: 'system', content: parts.filter(Boolean).join('\n\n')}),
@@ -181,12 +238,16 @@ export default function AiPanel({target, onRunSQL}: {
 
         const cid = crypto.randomUUID()
         cidRef.current = cid
+        chatSidRef.current = sid
         assistantIdRef.current = aid
         setStreaming(true)
         try {
             await api.aiChat(cid, payload)
         } catch (e) {
-            setMsgs(prev => prev.map(m => m.id === aid ? {...m, error: errMsg(e)} : m))
+            setSessions(prev => prev.map(s => s.id !== sid ? s : {
+                ...s,
+                msgs: s.msgs.map(m => m.id === aid ? {...m, error: errMsg(e)} : m),
+            }))
             setStreaming(false)
         }
     }
@@ -198,10 +259,34 @@ export default function AiPanel({target, onRunSQL}: {
         })
     }
 
+    // 清空当前会话的消息（会话本身保留，继续在同一会话里聊）
     function clearChat() {
         if (streaming) stop()
-        setMsgs([])
+        updateCur(s => ({...s, msgs: []}))
         ddlCache.current.clear()
+    }
+
+    function newSession() {
+        const s: ChatSession = {id: crypto.randomUUID(), title: '', updatedAt: '', msgs: [], selected: []}
+        setSessions(prev => [...prev, s])
+        setActiveId(s.id)
+    }
+
+    // 删除会话：删的是流式中的会话先停流；删的是当前会话则回到剩余里最近活跃的
+    function delSession(s: ChatSession) {
+        modal.confirm({
+            title: '删除会话？',
+            content: `「${displayTitle(s)}」的全部聊天记录将被删除`,
+            okText: '删除',
+            okButtonProps: {danger: true},
+            cancelText: '取消',
+            onOk: () => {
+                if (streaming && s.id === chatSidRef.current) stop()
+                const rest = sessions.filter(x => x.id !== s.id)
+                setSessions(rest)
+                if (activeId === s.id) setActiveId(rest.length > 0 ? latestSession(rest).id : null)
+            },
+        })
     }
 
     // 当前供应商（多供应商各自存 Key/模型，切换即时生效）
@@ -259,14 +344,58 @@ export default function AiPanel({target, onRunSQL}: {
         }
     }
 
+    // 会话下拉菜单：按 updatedAt 倒序，每项可删，底部固定「新建会话」
+    const sessionItems: MenuProps['items'] = [
+        ...[...sessions].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+            .map(s => ({
+                key: s.id,
+                label: (
+                    <div className={'ai-session-item' + (s.id === activeId ? ' ai-session-cur' : '')}>
+                        <div className="ai-session-txt">
+                            <div className="ai-session-title">{displayTitle(s)}</div>
+                            <div className="ai-session-time">{relTime(s.updatedAt)}</div>
+                        </div>
+                        <Button size="small" type="text" icon={<DeleteOutlined/>} className="ai-session-del"
+                                aria-label="删除会话"
+                                onClick={e => {
+                                    e.stopPropagation()
+                                    delSession(s)
+                                }}/>
+                    </div>
+                ),
+            })),
+        ...(sessions.length > 0 ? [{type: 'divider' as const}] : []),
+        {key: '__new', label: <span className="ai-session-new"><PlusOutlined/> 新建会话</span>},
+    ]
+
     return (
         <div style={{height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden'}}>
-            <div style={{padding: '12px 12px 8px', display: 'flex', alignItems: 'center', gap: 8}}>
+            <div style={{padding: '12px 12px 8px', display: 'flex', alignItems: 'center', gap: 4}}>
                 <AiMarkIcon/>
-                <Typography.Text strong style={{flex: 1}}>AI 助手</Typography.Text>
-                <Tooltip title="清空对话">
+                <Dropdown
+                    trigger={['click']}
+                    menu={{
+                        items: sessionItems,
+                        onClick: ({key}) => {
+                            if (key === '__new') newSession()
+                            else setActiveId(key)
+                        },
+                    }}
+                    overlayStyle={{minWidth: 280}}
+                >
+                    {/* 显式 minWidth 防止 antd v6 弹层 minWidth 跟随锚点宽（标题短时菜单过窄） */}
+                    <Button size="small" type="text" className="ai-session-btn"
+                            icon={<DownOutlined style={{fontSize: 10}}/>} iconPosition="end">
+                        <span className="ai-session-name">{displayTitle(curSession)}</span>
+                    </Button>
+                </Dropdown>
+                <div style={{flex: 1}}/>
+                <Tooltip title="清空当前会话">
                     <Button size="small" type="text" icon={<ClearOutlined/>} onClick={clearChat}
-                            disabled={msgs.length === 0 && !streaming}/>
+                            disabled={!curSession || (curSession.msgs.length === 0 && !streaming)}/>
+                </Tooltip>
+                <Tooltip title="新建会话">
+                    <Button size="small" type="text" icon={<PlusOutlined/>} onClick={newSession}/>
                 </Tooltip>
             </div>
             <div style={{padding: '0 12px 8px'}}>
@@ -275,8 +404,8 @@ export default function AiPanel({target, onRunSQL}: {
                     showSearch
                     style={{width: '100%'}}
                     placeholder={target ? '选择表，DDL 将自动注入' : '暂无数据源'}
-                    value={selected}
-                    onChange={setSelected}
+                    value={curSession?.selected ?? []}
+                    onChange={v => updateCur(s => ({...s, selected: v}))}
                     options={tableOpts}
                     optionFilterProp="label"
                     maxTagCount="responsive"
@@ -289,7 +418,7 @@ export default function AiPanel({target, onRunSQL}: {
                 )}
             </div>
             <div ref={listRef} style={{flex: 1, overflowY: 'auto', padding: '0 12px', minHeight: 0}}>
-                {msgs.length === 0 ? (
+                {!curSession || curSession.msgs.length === 0 ? (
                     ready ? (
                         <Empty style={{marginTop: 96}} description="问点什么，比如：这几张表怎么关联查询？"/>
                     ) : hasKey ? (
@@ -302,8 +431,8 @@ export default function AiPanel({target, onRunSQL}: {
                         </div>
                     )
                 ) : (
-                    msgs.map(m => <MsgView key={m.id} m={m} streaming={streaming && m.id === assistantIdRef.current}
-                                           onRunSQL={target ? openSqlConfirm : undefined}/>)
+                    curSession.msgs.map(m => <MsgView key={m.id} m={m} streaming={streaming && m.id === assistantIdRef.current}
+                                                     onRunSQL={target ? openSqlConfirm : undefined}/>)
                 )}
             </div>
             <div style={{padding: 12, borderTop: '1px solid var(--hairline)', background: 'var(--chrome-bg)'}}>
@@ -361,6 +490,39 @@ export default function AiPanel({target, onRunSQL}: {
             </div>
         </div>
     )
+}
+
+// updatedAt 最新的会话（删除当前会话后回退、启动兜底都用它）
+function latestSession(list: ChatSession[]): ChatSession {
+    return [...list].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0]
+}
+
+// 会话标题展示：优先落盘标题；内存里还没落盘的会话按后端同一规则（首条用户消息
+// 截 20 字）就地展示；两者皆空 = 新会话
+function displayTitle(s: ChatSession | null): string {
+    if (!s) return '新会话'
+    if (s.title) return s.title
+    const first = s.msgs.find(m => m.role === 'user')
+    if (!first) return '新会话'
+    let t = first.content.trim()
+    const nl = t.search(/[\r\n]/)
+    if (nl >= 0) t = t.slice(0, nl).trim()
+    if (t.length > 20) t = t.slice(0, 20) + '…'
+    return t || '新会话'
+}
+
+// 相对时间：今天 HH:mm / 昨天 / 今年 M月d日 / 跨年带年份
+function relTime(iso: string): string {
+    const d = new Date(iso)
+    if (iso === '' || isNaN(d.getTime())) return ''
+    const now = new Date()
+    const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+    if (d.toDateString() === now.toDateString()) return hm
+    const yest = new Date(now)
+    yest.setDate(now.getDate() - 1)
+    if (d.toDateString() === yest.toDateString()) return '昨天'
+    const md = `${d.getMonth() + 1}月${d.getDate()}日`
+    return d.getFullYear() === now.getFullYear() ? md : `${d.getFullYear()}年${md}`
 }
 
 function MsgView({m, streaming, onRunSQL}: {m: ChatMsg, streaming: boolean, onRunSQL?: (sql: string) => void}) {

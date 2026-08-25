@@ -391,6 +391,28 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; }
   outline: none !important;
 }
 
+/* 会话切换：头部按钮 + 下拉列表项（标题省略、时间次要色、删除按钮悬停浮现） */
+.ai-session-btn { max-width: 240px; }
+.ai-session-btn .ai-session-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-session-item { display: flex; align-items: center; gap: 4px; }
+.ai-session-txt { flex: 1; min-width: 0; }
+.ai-session-title {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-session-cur .ai-session-title { color: var(--primary); }
+.ai-session-time { font-size: 11px; color: var(--text-3); }
+.ai-session-del { opacity: 0; flex: none; }
+.ai-session-item:hover .ai-session-del,
+.ai-session-del:focus-visible { opacity: 1; }
+.ai-session-new { display: inline-flex; align-items: center; gap: 6px; }
+
 /* ---- 输入面：antd 输入框/数字框/日期时间选择器/下拉选择统一走输入令牌，禁用态换禁用面。
    InputNumber 与 DatePicker/TimePicker 的根类不是 .ant-input，不列进来就走容器底色，
    暗色下与模态窗/卡片同色隐形（单元格编辑窗里最明显） ---- */

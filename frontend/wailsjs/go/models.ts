@@ -78,9 +78,48 @@ export namespace ai {
 	        this.reasoning = source["reasoning"];
 	    }
 	}
-	export class ChatState {
+	export class ChatSession {
+	    id: string;
+	    title: string;
+	    // Go type: time
+	    updatedAt: any;
 	    messages: ChatMessage[];
 	    tables: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ChatSession(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = source["title"];
+	        this.updatedAt = this.convertValues(source["updatedAt"], null);
+	        this.messages = this.convertValues(source["messages"], ChatMessage);
+	        this.tables = source["tables"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ChatState {
+	    sessions: ChatSession[];
+	    activeId: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new ChatState(source);
@@ -88,8 +127,8 @@ export namespace ai {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.messages = this.convertValues(source["messages"], ChatMessage);
-	        this.tables = source["tables"];
+	        this.sessions = this.convertValues(source["sessions"], ChatSession);
+	        this.activeId = source["activeId"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

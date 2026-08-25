@@ -95,16 +95,30 @@ type ChatMessage struct {
 	Reasoning string `json:"reasoning,omitempty"`
 }
 
-// ChatState 聊天面板状态：聊天记录 + 上次选中的表上下文，重启后恢复
-type ChatState struct {
-	Messages []ChatMessage `json:"messages"`
-	Tables   []string      `json:"tables"`
+// ChatSession 一个会话：消息 + 该会话独立选中的表上下文。
+// UpdatedAt 只由后端维护（新会话填当前时间，已存在会话沿用原值），前端不传
+type ChatSession struct {
+	ID        string        `json:"id"`
+	Title     string        `json:"title"`
+	UpdatedAt time.Time     `json:"updatedAt"`
+	Messages  []ChatMessage `json:"messages"`
+	Tables    []string      `json:"tables"`
 }
 
+// ChatState 聊天面板状态：全部会话 + 活跃会话 id，重启后恢复
+type ChatState struct {
+	Sessions []ChatSession `json:"sessions"`
+	ActiveID string        `json:"activeId"`
+}
+
+// chatFile chat.json 落盘形态。v1 是单一消息流，v2 起多会话；
+// v1 字段仅用于读旧文件迁移（写 v2 时恒为空，omitempty 不写出）
 type chatFile struct {
 	Version  int           `json:"version"`
-	Messages []ChatMessage `json:"messages"`
-	Tables   []string      `json:"tables"`
+	Sessions []ChatSession `json:"sessions"`
+	ActiveID string        `json:"activeId"`
+	Messages []ChatMessage `json:"messages,omitempty"`
+	Tables   []string      `json:"tables,omitempty"`
 }
 
 func NewStore(dir string) (*Store, error) {
@@ -440,42 +454,127 @@ func (s *Store) readSkillsLocked(path string) ([]Skill, error) {
 	return f.Items, nil
 }
 
-// ChatState 聊天记录与表上下文（文件不存在 = 尚无历史，返回空态）
-func (s *Store) ChatState() (ChatState, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	b, err := os.ReadFile(filepath.Join(s.dir, "chat.json"))
+// readChatLocked 读 chat.json（文件不存在 = 空态），并修补空 slice 便于前端直接使用
+func (s *Store) readChatLocked(path string) (chatFile, error) {
+	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return ChatState{}, nil
+		return chatFile{}, nil
 	}
 	if err != nil {
-		return ChatState{}, fmt.Errorf("读取聊天记录失败: %w", err)
+		return chatFile{}, fmt.Errorf("读取聊天记录失败: %w", err)
 	}
 	var f chatFile
 	if err := json.Unmarshal(b, &f); err != nil {
-		return ChatState{}, fmt.Errorf("解析聊天记录失败: %w", err)
+		return chatFile{}, fmt.Errorf("解析聊天记录失败: %w", err)
 	}
-	if f.Messages == nil {
-		f.Messages = []ChatMessage{}
+	if f.Sessions == nil {
+		f.Sessions = []ChatSession{}
 	}
-	if f.Tables == nil {
-		f.Tables = []string{}
+	for i := range f.Sessions {
+		if f.Sessions[i].Messages == nil {
+			f.Sessions[i].Messages = []ChatMessage{}
+		}
+		if f.Sessions[i].Tables == nil {
+			f.Sessions[i].Tables = []string{}
+		}
 	}
-	return ChatState{Messages: f.Messages, Tables: f.Tables}, nil
+	return f, nil
 }
 
-// SaveChatState 覆盖保存聊天记录与表上下文；role 只接受 user / assistant
-func (s *Store) SaveChatState(st ChatState) error {
-	for _, m := range st.Messages {
-		if m.Role != "user" && m.Role != "assistant" {
-			return fmt.Errorf("消息 role 非法: %q", m.Role)
+// ChatState 全部会话与活跃会话（文件不存在或无会话 = 空态）。
+// v1 旧文件（单一消息流）读入时包装成一个会话并立即写盘 v2——迁移要生成会话 id，
+// 不落盘的话下次保存重新迁移会生成不同 id，导致旧会话的 updatedAt 匹配不回
+func (s *Store) ChatState() (ChatState, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	path := filepath.Join(s.dir, "chat.json")
+	f, err := s.readChatLocked(path)
+	if err != nil {
+		return ChatState{}, err
+	}
+	if len(f.Sessions) == 0 && len(f.Messages) > 0 {
+		mod := time.Now()
+		if fi, err := os.Stat(path); err == nil {
+			mod = fi.ModTime()
 		}
+		tables := f.Tables
+		if tables == nil {
+			tables = []string{}
+		}
+		f.Sessions = []ChatSession{{
+			ID:        uuid.NewString(),
+			Title:     deriveTitle(f.Messages),
+			UpdatedAt: mod,
+			Messages:  f.Messages,
+			Tables:    tables,
+		}}
+		if err := writeJSON(path, chatFile{Version: 2, Sessions: f.Sessions}); err != nil {
+			return ChatState{}, err
+		}
+	}
+	return ChatState{Sessions: f.Sessions, ActiveID: f.ActiveID}, nil
+}
+
+// SaveChatState 覆盖保存全部会话与活跃会话 id。role 只接受 user / assistant，
+// 会话 id 必须非空且唯一；空标题与新会话的 updatedAt 由后端补（已存在会话沿用原值）
+func (s *Store) SaveChatState(st ChatState) error {
+	seen := make(map[string]bool, len(st.Sessions))
+	for _, ss := range st.Sessions {
+		if ss.ID == "" {
+			return errors.New("会话 id 不能为空")
+		}
+		if seen[ss.ID] {
+			return fmt.Errorf("会话 id 重复: %q", ss.ID)
+		}
+		seen[ss.ID] = true
+		for _, m := range ss.Messages {
+			if m.Role != "user" && m.Role != "assistant" {
+				return fmt.Errorf("消息 role 非法: %q", m.Role)
+			}
+		}
+	}
+	if st.ActiveID != "" && !seen[st.ActiveID] {
+		return fmt.Errorf("活跃会话不存在: %q", st.ActiveID)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return writeJSON(filepath.Join(s.dir, "chat.json"), chatFile{
-		Version:  1,
-		Messages: st.Messages,
-		Tables:   st.Tables,
-	})
+	path := filepath.Join(s.dir, "chat.json")
+	old, err := s.readChatLocked(path)
+	if err != nil {
+		return err
+	}
+	prev := make(map[string]time.Time, len(old.Sessions))
+	for _, ss := range old.Sessions {
+		prev[ss.ID] = ss.UpdatedAt
+	}
+	now := time.Now()
+	for i := range st.Sessions {
+		if t, ok := prev[st.Sessions[i].ID]; ok {
+			st.Sessions[i].UpdatedAt = t
+		} else {
+			st.Sessions[i].UpdatedAt = now
+			if st.Sessions[i].Title == "" {
+				st.Sessions[i].Title = deriveTitle(st.Sessions[i].Messages)
+			}
+		}
+	}
+	return writeJSON(path, chatFile{Version: 2, Sessions: st.Sessions, ActiveID: st.ActiveID})
+}
+
+// deriveTitle 会话标题 = 首条用户消息：去首尾空白、截到首个换行、超 20 字补省略号
+func deriveTitle(msgs []ChatMessage) string {
+	for _, m := range msgs {
+		if m.Role != "user" {
+			continue
+		}
+		t := strings.TrimSpace(m.Content)
+		if i := strings.IndexAny(t, "\r\n"); i >= 0 {
+			t = t[:i]
+		}
+		if r := []rune(t); len(r) > 20 {
+			return string(r[:20]) + "…"
+		}
+		return t
+	}
+	return ""
 }
