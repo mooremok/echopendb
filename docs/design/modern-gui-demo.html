@@ -8,17 +8,17 @@
 /* ============ 设计令牌 ============ */
 :root{
   /* 三层背景：canvas → panel → card，暗色用表面变亮表达层级，不靠阴影 */
-  --bg-canvas:#0F1011;
-  --bg-panel:#16171A;
-  --bg-card:#1C1D21;
-  --bg-inset:#141519;
+  --bg-canvas:#111010;
+  --bg-panel:#191716;
+  --bg-card:#201E1B;
+  --bg-inset:#171513;
   --bg-hover:rgba(255,255,255,.05);
   --bg-active:rgba(255,255,255,.09);
   --border:rgba(255,255,255,.08);
   --border-strong:rgba(255,255,255,.14);
-  --text-1:#EDEDEF;
-  --text-2:#A2A4AA;
-  --text-3:#6A6E76;
+  --text-1:#ECEAE6;
+  --text-2:#A3A09A;
+  --text-3:#6F6B64;
   --accent:#5B7CF5;
   --accent-hover:#6E8CF8;
   --accent-dim:rgba(91,124,245,.14);
@@ -26,9 +26,9 @@
   --ok:#3FB68B;
   --warn:#E0B455;
   --err:#E5655E;
-  --glass:rgba(15,16,17,.72);
-  --tip-bg:#26272B;
-  --tip-fg:#E8E9EB;
+  --glass:rgba(17,16,15,.72);
+  --tip-bg:#292623;
+  --tip-fg:#ECEAE6;
   /* 暗色下阴影几乎不可见：卡片用 1px 边框，浮层用边框+深阴影 */
   --shadow-card:0 0 0 1px var(--border);
   --shadow-pop:0 0 0 1px var(--border),0 8px 28px rgba(0,0,0,.45);
@@ -42,19 +42,19 @@
   --font-mono:"JetBrains Mono","Cascadia Code","SF Mono",Consolas,monospace;
 }
 [data-theme=light]{
-  --bg-canvas:#FAFAFA;
+  --bg-canvas:#FAF9F7;
   --bg-panel:#FFFFFF;
   --bg-card:#FFFFFF;
-  --bg-inset:#F4F4F5;
+  --bg-inset:#F5F3EF;
   --bg-hover:rgba(0,0,0,.045);
   --bg-active:rgba(0,0,0,.08);
   --border:rgba(0,0,0,.09);
   --border-strong:rgba(0,0,0,.16);
-  --text-1:#18191C;
-  --text-2:#575B63;
-  --text-3:#8B8F98;
+  --text-1:#1B1A17;
+  --text-2:#5A5751;
+  --text-3:#8E8A83;
   --accent-dim:rgba(91,124,245,.10);
-  --glass:rgba(250,250,250,.78);
+  --glass:rgba(250,249,247,.78);
   --tip-bg:#1E2024;
   --tip-fg:#F0F0F2;
   /* 亮色：边框换成「阴影当边框」的多层阴影（shadow-as-border） */
@@ -359,24 +359,24 @@ footer{padding:40px 0 56px;border-top:1px solid var(--border);color:var(--text-3
   <section class="block" id="tokens">
     <div class="wrap">
       <div class="eyebrow"><span class="no">01</span>设计令牌</div>
-      <h2>高级感 = 低饱和中性色 + 单一强调色 + 细边框 + 小圆角</h2>
-      <p class="desc">三层背景（画布 → 面板 → 卡片）表达层级，暗色模式下层级靠「表面逐层变亮」，不靠阴影；全站只有一个强调色。这套口径来自 Linear / Vercel Geist / shadcn 的共同做法。</p>
+      <h2>高级感 = 低饱和暖灰 + 单一强调色 + 细边框 + 小圆角</h2>
+      <p class="desc">三层背景（画布 → 面板 → 卡片）表达层级，暗色模式下层级靠「表面逐层变亮」，不靠阴影；全站只有一个强调色。中性基调偏冷更「科技感」、偏暖更「友好」，本演示取暖灰（mocha 一系），口径来自 Linear / Vercel Geist / shadcn 的共同做法。</p>
 
       <div class="grid2 reveal">
         <div class="card">
           <h3>色彩</h3>
           <p class="sub">三个中性背景 + 一个强调色 + 三个降饱和语义色</p>
           <div class="sw-grid">
-            <div><div class="sw-chip" style="background:var(--bg-canvas)"></div><div class="sw-name">canvas</div><div class="sw-val">#0F1011</div></div>
-            <div><div class="sw-chip" style="background:var(--bg-panel)"></div><div class="sw-name">panel</div><div class="sw-val">#16171A</div></div>
-            <div><div class="sw-chip" style="background:var(--bg-card)"></div><div class="sw-name">card</div><div class="sw-val">#1C1D21</div></div>
+            <div><div class="sw-chip" style="background:var(--bg-canvas)"></div><div class="sw-name">canvas</div><div class="sw-val">#111010</div></div>
+            <div><div class="sw-chip" style="background:var(--bg-panel)"></div><div class="sw-name">panel</div><div class="sw-val">#191716</div></div>
+            <div><div class="sw-chip" style="background:var(--bg-card)"></div><div class="sw-name">card</div><div class="sw-val">#201E1B</div></div>
             <div><div class="sw-chip" style="background:var(--accent)"></div><div class="sw-name">accent</div><div class="sw-val">#5B7CF5</div></div>
             <div><div class="sw-chip" style="background:var(--ok)"></div><div class="sw-name">success</div><div class="sw-val">#3FB68B</div></div>
             <div><div class="sw-chip" style="background:var(--warn)"></div><div class="sw-name">warning</div><div class="sw-val">#E0B455</div></div>
             <div><div class="sw-chip" style="background:var(--err)"></div><div class="sw-name">danger</div><div class="sw-val">#E5655E</div></div>
             <div><div class="sw-chip" style="background:var(--bg-inset);border-color:var(--border-strong)"></div><div class="sw-name">border</div><div class="sw-val">white 8%</div></div>
           </div>
-          <span class="spec">文本三档 #EDEDEF / #A2A4AA / #6A6E76 · 边框 1px 半透明</span>
+          <span class="spec">暖灰基调 · 文本三档 #ECEAE6 / #A3A09A / #6F6B64 · 边框 1px 半透明</span>
         </div>
 
         <div class="card">

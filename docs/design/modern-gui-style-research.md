@@ -5,7 +5,7 @@
 
 ## 结论速览
 
-- **高级感的构成**：低饱和（微冷调）中性灰阶 + 三层背景分层 + 1px 半透明边框 + 单一强调色 + 小圆角（≤12px）+ 克制的阴影。
+- **高级感的构成**：低饱和中性灰阶（偏冷更「科技感」，偏暖更「友好」，本演示取暖灰）+ 三层背景分层 + 1px 半透明边框 + 单一强调色 + 小圆角（≤12px）+ 克制的阴影。
 - **丝滑的构成**：操作 100ms 内可见反馈、动画可中断、零布局跳动（CLS）、弹出物从触发点长出来、键盘操作不播动画。
 - **两大权威口径**：视觉看 Linear / Vercel Geist / shadcn 一系（事实标准），动效看 Material 3 / Fluent 2 / Apple HIG 的时长与缓动 token。
 
@@ -70,13 +70,13 @@
 ## 三、演示页的落地 token
 
 ```css
-/* 色彩（暗色默认） */
---bg-canvas:#0F1011; --bg-panel:#16171A; --bg-card:#1C1D21;
+/* 色彩（暗色默认，暖灰/mocha 基调；偏冷更科技感、偏暖更友好，按品牌调性选） */
+--bg-canvas:#111010; --bg-panel:#191716; --bg-card:#201E1B;
 --border:rgba(255,255,255,.08); --border-strong:rgba(255,255,255,.14);
---text-1:#EDEDEF; --text-2:#A2A4AA; --text-3:#6A6E76;
+--text-1:#ECEAE6; --text-2:#A3A09A; --text-3:#6F6B64;
 --accent:#5B7CF5;  /* 全站唯一强调色 */
 --ok:#3FB68B; --warn:#E0B455; --err:#E5655E;  /* 降饱和语义色 */
-/* 亮色：底 #FAFAFA/#FFF，边框换 shadow-as-border 多层阴影 */
+/* 亮色：底 #FAF9F7/#FFF（微暖），边框换 shadow-as-border 多层阴影 */
 
 /* 字号阶梯 */  12(caption)/14(body)/16(title)/24(page)；数据列 13px mono
 /* 间距 */ 4px 基数：2/4/8/12/16/24/32/48；紧凑行高 32–36px
