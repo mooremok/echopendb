@@ -458,11 +458,22 @@ export default function App() {
                 width: aiWidth, flex: 'none', position: 'relative',
                 background: 'var(--bg-panel)', borderLeft: '1px solid var(--border)', overflow: 'hidden',
             }}>
-                <AiPanel ref={aiPanelRef} target={aiTarget} onRunSQL={sql => {
+                <AiPanel ref={aiPanelRef} target={aiTarget} onRunSQL={async sql => {
                     if (!aiTarget) return
-                    // 结果落到 SQL 工作台：切过去并把执行目标对齐到 AI 用的目标
+                    // AI 生成的 SQL 可能带库名限定（`db`.`table`），且未必是当前目标库——
+                    // 对齐到 SQL 里的库再执行，工作台目标下拉随 runSQL 同步。
+                    // 解析出的库在数据源里不存在（或解析失败）时按原目标执行
+                    let db = aiTarget.dbName
+                    try {
+                        const dbs = (await api.parseSqlRefs(sql)).dbs
+                        if (dbs.length > 0 && dbs[0] !== db && (await api.listDatabases(aiTarget.dsId)).includes(dbs[0])) {
+                            db = dbs[0]
+                        }
+                    } catch {
+                        // 按原目标执行
+                    }
                     setActiveTab('sql')
-                    workbenchRef.current?.runSQL(aiTarget.dsId, aiTarget.dbName, sql)
+                    workbenchRef.current?.runSQL(aiTarget.dsId, db, sql)
                 }}/>
                 <div className="pane-resizer pane-resizer-l" onPointerDown={startRightResize}/>
             </aside>
