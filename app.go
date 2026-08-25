@@ -248,6 +248,15 @@ func (a *App) ListColumns(dsID, dbName, tableName string) ([]meta.ColumnInfo, er
 	return meta.ListColumns(conn, ds.Type, dbName, tableName)
 }
 
+// ListTableColumns 一次取全库「表→列名」映射，SQL 编辑器补全用
+func (a *App) ListTableColumns(dsID, dbName string) (map[string][]string, error) {
+	conn, ds, err := a.getConn(dsID, "")
+	if err != nil {
+		return nil, err
+	}
+	return meta.TableColumns(conn, ds.Type, dbName)
+}
+
 // GetTableInfo 表管理页签一次取齐列/索引/DDL（视图的索引为空）
 func (a *App) GetTableInfo(dsID, dbName, tableName string) (meta.TableDetail, error) {
 	conn, ds, err := a.getConn(dsID, "")

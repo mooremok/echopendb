@@ -13,11 +13,26 @@ interface Props {
     mysql: boolean
     running: boolean
     onRun: (sqlText: string) => void
+    // 补全数据：当前库的 表名→列名；MySQL 再给全部库名与当前库名（库名/表名/字段名补全）
+    schema: Record<string, string[]>
+    databases: string[]
+    currentDb: string
+}
+
+// lang-sql 补全结构：MySQL 用嵌套 schema（库名→表→列）+ defaultSchema 把当前库的表提到顶层，
+// 打字时顶层出 库名+表名，`别名.`/`表名.` 出列（FROM 别名也会被解析），`库名.` 出该库表；
+// SQLite 单库直接用 表→列 的扁平结构
+function langConfig(mysql: boolean, schema: Record<string, string[]>, databases: string[], currentDb: string) {
+    if (!mysql) return sql({dialect: SQLite, schema})
+    const ns: Record<string, Record<string, string[]>> = {}
+    for (const db of databases) ns[db] = db === currentDb ? schema : {}
+    if (currentDb && !(currentDb in ns)) ns[currentDb] = schema
+    return sql({dialect: MySQL, schema: ns, defaultSchema: currentDb || undefined})
 }
 
 // CodeMirror 6 包装：方言随数据源类型切换；Ctrl+Enter / 按钮 执行选中（无选中则全部）。
 // 受控同步：updateListener + valueRef 判断，外部替换（右键模板）不会再触发 onChange。
-export default function SqlEditor({value, onChange, mysql, running, onRun}: Props) {
+export default function SqlEditor({value, onChange, mysql, running, onRun, schema, databases, currentDb}: Props) {
     const hostRef = useRef<HTMLDivElement>(null)
     const viewRef = useRef<EditorView | undefined>(undefined)
     const langComp = useRef(new Compartment)
@@ -49,7 +64,7 @@ export default function SqlEditor({value, onChange, mysql, running, onRun}: Prop
                             return true
                         },
                     }])),
-                    langComp.current.of(sql({dialect: mysql ? MySQL : SQLite})),
+                    langComp.current.of(langConfig(mysql, schema, databases, currentDb)),
                     EditorView.updateListener.of(u => {
                         if (u.docChanged && u.state.doc.toString() !== valueRef.current) {
                             onChangeRef.current(u.state.doc.toString())
@@ -80,12 +95,12 @@ export default function SqlEditor({value, onChange, mysql, running, onRun}: Prop
         }
     }, [value])
 
-    // 数据源类型切换时换 SQL 方言
+    // 数据源类型 / 补全数据变化时重配语言（方言 + 库表列补全）
     useEffect(() => {
         viewRef.current?.dispatch({
-            effects: langComp.current.reconfigure(sql({dialect: mysql ? MySQL : SQLite})),
+            effects: langComp.current.reconfigure(langConfig(mysql, schema, databases, currentDb)),
         })
-    }, [mysql])
+    }, [mysql, schema, databases, currentDb])
 
     return (
         <div style={{

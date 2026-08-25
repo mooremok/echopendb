@@ -162,6 +162,45 @@ func ListColumns(db *sql.DB, dsType datasource.Type, schema, table string) ([]Co
 	return out, nil
 }
 
+// TableColumns 一次取全库「表→列名」映射，SQL 编辑器补全用。
+// MySQL 一条 information_schema 查询取齐（远程库避免逐表往返）；SQLite 逐表 PRAGMA（本地快）。
+func TableColumns(db *sql.DB, dsType datasource.Type, schema string) (map[string][]string, error) {
+	if dsType == datasource.TypeSQLite {
+		tables, err := ListTables(db, dsType, schema)
+		if err != nil {
+			return nil, err
+		}
+		out := make(map[string][]string, len(tables))
+		for _, t := range tables {
+			cols, err := ListColumns(db, dsType, schema, t.Name)
+			if err != nil {
+				return nil, err
+			}
+			names := make([]string, 0, len(cols))
+			for _, c := range cols {
+				names = append(names, c.Name)
+			}
+			out[t.Name] = names
+		}
+		return out, nil
+	}
+	rows, err := db.Query(`SELECT table_name, column_name FROM information_schema.columns
+		WHERE table_schema = ? ORDER BY table_name, ordinal_position`, schema)
+	if err != nil {
+		return nil, fmt.Errorf("查询全库列信息失败: %w", err)
+	}
+	defer rows.Close()
+	out := make(map[string][]string)
+	for rows.Next() {
+		var table, column string
+		if err := rows.Scan(&table, &column); err != nil {
+			return nil, fmt.Errorf("读取全库列信息失败: %w", err)
+		}
+		out[table] = append(out[table], column)
+	}
+	return out, rows.Err()
+}
+
 // ListIndexes 列出表的索引（按索引名排序）。SQLite 忽略 schema。
 // MySQL 走 information_schema.statistics（支持参数化）；SQLite 走 PRAGMA index_list + index_info。
 func ListIndexes(db *sql.DB, dsType datasource.Type, schema, table string) ([]IndexInfo, error) {

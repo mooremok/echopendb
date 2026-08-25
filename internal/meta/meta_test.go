@@ -21,6 +21,25 @@ func openSQLite(t *testing.T) *sql.DB {
 	return db
 }
 
+func TestSQLiteTableColumns(t *testing.T) {
+	db := openSQLite(t)
+	for _, q := range []string{
+		`CREATE TABLE t1 (id INTEGER PRIMARY KEY, name TEXT)`,
+		`CREATE VIEW v1 AS SELECT id FROM t1`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("建表失败 %q: %v", q, err)
+		}
+	}
+	m, err := TableColumns(db, datasource.TypeSQLite, "main")
+	if err != nil {
+		t.Fatalf("TableColumns: %v", err)
+	}
+	if strings.Join(m["t1"], ",") != "id,name" || strings.Join(m["v1"], ",") != "id" {
+		t.Fatalf("表→列映射不符：t1=%v v1=%v", m["t1"], m["v1"])
+	}
+}
+
 func TestSQLiteMeta(t *testing.T) {
 	db := openSQLite(t)
 	for _, q := range []string{

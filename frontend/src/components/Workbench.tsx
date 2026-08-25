@@ -29,6 +29,8 @@ const Workbench = forwardRef<WorkbenchHandle, Props>(function Workbench({dataSou
     const [results, setResults] = useState<StmtResult[] | null>(null)
     const [running, setRunning] = useState(false)
     const [activeKey, setActiveKey] = useState('0')
+    // SQL 编辑器补全 schema：表名 → 列名列表
+    const [sqlSchema, setSqlSchema] = useState<Record<string, string[]>>({})
 
     const ds = target ? dataSources.find(d => d.id === target.dsId) : undefined
     const mysql = ds?.type === 'mysql'
@@ -63,6 +65,23 @@ const Workbench = forwardRef<WorkbenchHandle, Props>(function Workbench({dataSou
             alive = false
         }
     }, [target?.dsId, message])
+
+    // 补全 schema 跟随目标库后台加载；失败静默降级（关键词补全仍可用）
+    useEffect(() => {
+        if (!target?.dsId || !target.dbName) {
+            setSqlSchema({})
+            return
+        }
+        let alive = true
+        api.listTableColumns(target.dsId, target.dbName).then(m => {
+            if (alive) setSqlSchema(m ?? {})
+        }).catch(() => {
+            if (alive) setSqlSchema({})
+        })
+        return () => {
+            alive = false
+        }
+    }, [target?.dsId, target?.dbName])
 
     const handleRun = useCallback(async (sqlText: string) => {
         if (!target) {
@@ -123,7 +142,8 @@ const Workbench = forwardRef<WorkbenchHandle, Props>(function Workbench({dataSou
                 />
             </Space>
             <div style={{flex: '1 1 50%', minHeight: 160}}>
-                <SqlEditor value={doc} onChange={setDoc} mysql={mysql} running={running} onRun={handleRun}/>
+                <SqlEditor value={doc} onChange={setDoc} mysql={mysql} running={running} onRun={handleRun}
+                           schema={sqlSchema} databases={mysql ? dbOptions : []} currentDb={mysql ? (target?.dbName ?? '') : ''}/>
             </div>
             <div style={{flex: '1 1 50%', minHeight: 160, overflow: 'auto'}}>
                 {results === null ? (

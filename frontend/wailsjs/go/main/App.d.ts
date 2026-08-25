@@ -38,6 +38,8 @@ export function ListDatabases(arg1:string):Promise<Array<string>>;
 
 export function ListSkills():Promise<Array<ai.Skill>>;
 
+export function ListTableColumns(arg1:string,arg2:string):Promise<Record<string, Array<string>>>;
+
 export function ListTables(arg1:string,arg2:string):Promise<Array<meta.TableInfo>>;
 
 export function PickSQLiteFile():Promise<string>;

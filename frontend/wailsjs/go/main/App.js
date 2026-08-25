@@ -66,6 +66,10 @@ export function ListSkills() {
   return window['go']['main']['App']['ListSkills']();
 }
 
+export function ListTableColumns(arg1, arg2) {
+  return window['go']['main']['App']['ListTableColumns'](arg1, arg2);
+}
+
 export function ListTables(arg1, arg2) {
   return window['go']['main']['App']['ListTables'](arg1, arg2);
 }
