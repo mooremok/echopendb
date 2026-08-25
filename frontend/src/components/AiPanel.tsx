@@ -472,7 +472,7 @@ const AiPanel = forwardRef<AiPanelHandle, {target: AiTarget | null, onRunSQL?: (
                     <Button size="small" type="text" icon={<PlusOutlined/>} onClick={newSession}/>
                 </Tooltip>
             </div>
-            <div ref={listRef} style={{flex: 1, overflowY: 'auto', padding: '0 12px', minHeight: 0}}>
+            <div ref={listRef} style={{flex: 1, overflowY: 'auto', padding: '0 12px 12px', minHeight: 0}}>
                 {!curSession || curSession.msgs.length === 0 ? (
                     ready ? (
                         <Empty style={{marginTop: 96}} description="问点什么，比如：这几张表怎么关联查询？"/>
