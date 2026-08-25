@@ -413,8 +413,15 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; }
 .ai-session-del:focus-visible { opacity: 1; }
 .ai-session-new { display: inline-flex; align-items: center; gap: 6px; }
 
-/* 上下文 chip：antd Tag 主题适配，图标与文字同色系、稍紧凑 */
-.ai-ctx-chip { display: inline-flex; align-items: center; gap: 4px; margin-inline-end: 0; }
+/* 上下文 chip：antd Tag 主题适配，图标与文字同色系、稍紧凑；字号提到与会话标题一致 */
+.ai-ctx-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-end: 0;
+  font-size: 13px;
+}
+.ai-ctx-chip .anticon { font-size: 13px; }
 
 /* 上下文 chip 行：输入通栏顶部，缩进与消息区（12px）对齐 */
 .ai-ctx-row {
