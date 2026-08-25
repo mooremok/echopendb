@@ -1,8 +1,11 @@
 import {forwardRef, useCallback, useEffect, useImperativeHandle, useState} from 'react'
+import type {ComponentProps} from 'react'
 import {Alert, Empty, Select, Space, Tabs, Table, Tag, Typography, App as AntApp} from 'antd'
-import {api, DataSource, errMsg, StmtResult, writeClientLog} from '../api'
+import {api, ddl, DataSource, errMsg, StmtResult, writeClientLog} from '../api'
 import {buildSQL, SQLKind} from '../sqlTemplates'
 import SqlEditor from './SqlEditor'
+import {CellEditModal, ResizableTh, cellStr, mkCell, useColResize} from './GridShared'
+import {detectSingleTable} from './gridDetect'
 
 export interface WorkbenchHandle {
     // 对象树右键「生成 SQL」入口：切换执行目标并填入模板
@@ -29,6 +32,9 @@ const Workbench = forwardRef<WorkbenchHandle, Props>(function Workbench({dataSou
     const [dbOptions, setDbOptions] = useState<string[]>([])
     const [doc, setDoc] = useState('')
     const [results, setResults] = useState<StmtResult[] | null>(null)
+    // 结果对应的执行目标：改值/重跑都以它为准。用户执行后可能切换下方拉选别的数据源，
+    // 此时旧结果页仍显示着，按当前下拉去定位会打错库
+    const [execTarget, setExecTarget] = useState<Target | null>(null)
     const [running, setRunning] = useState(false)
     const [activeKey, setActiveKey] = useState('0')
     // SQL 编辑器补全 schema：表名 → 列名列表
@@ -91,6 +97,7 @@ const Workbench = forwardRef<WorkbenchHandle, Props>(function Workbench({dataSou
         try {
             const rs = await api.executeSQL(dsId, dbName, sqlText)
             setResults(rs)
+            setExecTarget({dsId, dbName})
             const firstError = rs.findIndex(r => r.error)
             setActiveKey(String(firstError >= 0 ? firstError : rs.length - 1))
         } catch (e) {
@@ -113,6 +120,19 @@ const Workbench = forwardRef<WorkbenchHandle, Props>(function Workbench({dataSou
         setTarget(prev => (prev?.dsId === dsId && prev.dbName === dbName ? prev : {dsId, dbName}))
         void execWith(dsId, dbName, sql)
     }, [execWith])
+
+    // 结果页改值成功后刷新：只重跑那一条语句（在结果自己的执行目标上），绝不能重跑整个
+    // 文档（同文档里可能有 INSERT 等写入语句，重跑等于重复执行）。刷新失败保留旧结果：
+    // 改动已生效，重新执行即可看到。
+    const refreshStmt = useCallback((i: number) => {
+        if (!execTarget || !results?.[i]?.sql) return
+        void api.executeSQL(execTarget.dsId, execTarget.dbName, results[i].sql).then(fresh => {
+            if (!fresh[0] || fresh[0].error) return
+            setResults(prev => prev ? prev.map((r, k) => k === i ? fresh[0] : r) : prev)
+        }).catch(() => {
+            // 静默：刷新是锦上添花，错误弹窗反而打断用户
+        })
+    }, [execTarget, results])
 
     // 对象树右键「生成 SQL」入口：模板不含列信息（除 SELECT 外都是待补全的骨架），同步填充即可
     const applyTemplate = useCallback((dsId: string, dbName: string, table: string, kind: SQLKind) => {
@@ -165,7 +185,7 @@ const Workbench = forwardRef<WorkbenchHandle, Props>(function Workbench({dataSou
                         items={results.map((r, i) => ({
                             key: String(i),
                             label: `结果 ${i + 1}`,
-                            children: <ResultPane r={r}/>,
+                            children: <ResultPane r={r} idx={i} target={execTarget} onStmtDone={refreshStmt}/>,
                         }))}
                     />
                 )}
@@ -174,8 +194,108 @@ const Workbench = forwardRef<WorkbenchHandle, Props>(function Workbench({dataSou
     )
 })
 
-// 单条语句的结果：错误 / 结果集表格 / 影响行数说明
-function ResultPane({r}: { r: StmtResult }) {
+// 单条语句的结果：错误 / 可改值的结果集表格 / 影响行数说明。
+// 结果集来自任意 SQL，改值的前提是每行能唯一定位回源表：单表 SELECT（gridDetect 识别）+
+// 表有主键 + 结果里含全部主键列，三者齐了才开放双击改值（表达式/别名列对不上真实列名，
+// 自然只读）；改值走与表数据页同一套「生成 SQL → 确认 → 执行」，成功后只重跑本条语句刷新。
+// 列宽与表数据页同款：自适应 + 拖拽微调（GridShared.useColResize）。
+interface CellRec {
+    key: number
+    cells: unknown[]
+}
+
+function ResultPane({r, idx, target, onStmtDone}: {
+    r: StmtResult
+    idx: number
+    target: Target | null
+    onStmtDone: (idx: number) => void
+}) {
+    const {message, modal} = AntApp.useApp()
+    const cols = r.columns ?? []
+    const rows = r.rows ?? []
+    // 改值上下文：单表识别 + 表结构（主键列与列类型）；识别不了或结构拉不到 = 整表只读
+    const [editCtx, setEditCtx] = useState<{dsId: string, db: string, table: string, pkCols: string[], colTypes: Record<string, string>} | null>(null)
+    const [editing, setEditing] = useState<{ri: number, ci: number} | null>(null)
+    const {boxRef, widthOf, startColResize} = useColResize(cols, rows, cols.join('\u0000'), 0, 0)
+
+    useEffect(() => {
+        const hit = cols.length > 0 ? detectSingleTable(r.sql) : null
+        if (!hit || !target) {
+            setEditCtx(null)
+            return
+        }
+        const db = hit.db ?? target.dbName
+        let alive = true
+        api.getTableInfo(target.dsId, db, hit.table).then(info => {
+            if (alive) setEditCtx({
+                dsId: target.dsId,
+                db,
+                table: hit.table,
+                pkCols: info.columns.filter(c => c.key === 'PRI').map(c => c.name),
+                colTypes: Object.fromEntries(info.columns.map(c => [c.name, c.type])),
+            })
+        }).catch(() => {
+            if (alive) setEditCtx(null) // 表已删/无权限等：退回只读
+        })
+        return () => {
+            alive = false
+        }
+    }, [target?.dsId, target?.dbName, r.sql])
+
+    const pkReady = editCtx !== null && editCtx.pkCols.length > 0 && editCtx.pkCols.every(p => cols.includes(p))
+
+    function openCell(ri: number, ci: number) {
+        if (!editCtx || !pkReady) {
+            message.info('结果不是单表查询、表没有主键或结果缺主键列，无法定位行，不能改值')
+            return
+        }
+        if (editCtx.colTypes[cols[ci]] === undefined) {
+            message.info('这一列不是表的直接列（表达式或别名），不能改值')
+            return
+        }
+        setEditing({ri, ci})
+    }
+
+    // 模态窗「保存」：没改动静默关闭；有改动弹 SQL 确认后执行，成功后重跑本条语句
+    async function saveEdit(v: string | null) {
+        if (!editing || !editCtx) return
+        const {ri, ci} = editing
+        const orig = cellStr(rows[ri]?.[ci])
+        const commitVal = v === '' && orig === null ? null : v
+        if (commitVal === orig) {
+            setEditing(null)
+            return
+        }
+        const keys = editCtx.pkCols.map(p => mkCell(p, cellStr(rows[ri][cols.indexOf(p)])))
+        let stmts: string[]
+        try {
+            stmts = await api.buildDataChanges(editCtx.dsId, editCtx.table, new ddl.DataChanges({
+                updates: [new ddl.UpdateChange({keys, sets: [mkCell(cols[ci], commitVal)]})],
+            }))
+        } catch (e) {
+            message.error(errMsg(e))
+            return
+        }
+        modal.confirm({
+            title: '确认修改这一格？',
+            width: 640,
+            content: <pre className="sql-preview">{stmts.join('\n')}</pre>,
+            okText: '执行',
+            cancelText: '取消',
+            onOk: async () => {
+                const rs = await api.executeSQL(editCtx.dsId, editCtx.db, stmts[0])
+                const bad = rs.find(x => x.error)
+                if (bad) {
+                    message.error(`修改失败：${bad.error}`)
+                    return
+                }
+                setEditing(null)
+                message.success('已修改')
+                onStmtDone(idx)
+            },
+        })
+    }
+
     if (r.error) {
         return (
             <div style={{padding: 8}}>
@@ -186,31 +306,49 @@ function ResultPane({r}: { r: StmtResult }) {
             </div>
         )
     }
-    if (r.columns && r.columns.length > 0) {
-        const rows = r.rows ?? []
-        const dataSource = rows.map((cells, i) => ({key: i, cells}))
-        const columns = r.columns.map((c, ci) => ({
-            title: c,
-            key: String(ci),
-            dataIndex: ['cells', ci],
-            ellipsis: true,
-            render: (v: unknown) => v == null
-                ? <span style={{color: 'var(--text-3)'}}>NULL</span>
-                : String(v),
-        }))
+    if (cols.length > 0) {
         return (
             <div style={{padding: '0 8px'}}>
                 <Space style={{margin: '4px 0'}}>
                     <Typography.Text type="secondary">{rows.length} 行 · {r.costMs} ms</Typography.Text>
                     {r.truncated && <Tag color="orange">已截断至前 {rows.length} 行</Tag>}
+                    {pkReady && <Typography.Text type="secondary">双击单元格可改值</Typography.Text>}
                 </Space>
-                <Table
-                    className="mono-grid"
-                    size="small"
-                    columns={columns}
-                    dataSource={dataSource}
-                    pagination={{pageSize: 50, showSizeChanger: true, pageSizeOptions: [20, 50, 100, 500]}}
-                    scroll={{x: true}}
+                <div ref={boxRef}>
+                    <Table<CellRec>
+                        className="mono-grid"
+                        size="small"
+                        columns={cols.map((c, ci) => ({
+                            title: c,
+                            key: String(ci),
+                            dataIndex: ['cells', ci],
+                            width: widthOf(ci),
+                            ellipsis: true,
+                            render: (v: unknown, rec: CellRec) => (
+                                <span
+                                    style={{display: 'block'}}
+                                    title={v == null ? undefined : String(v)}
+                                    onDoubleClick={() => openCell(rec.key, ci)}
+                                >
+                                    {v == null ? <span style={{color: 'var(--text-3)'}}>NULL</span> : String(v)}
+                                </span>
+                            ),
+                        }))}
+                        dataSource={rows.map((cells, i) => ({key: i, cells}))}
+                        components={{header: {cell: (props: ComponentProps<'th'>) => (
+                            <ResizableTh {...props} onColResize={startColResize}/>
+                        )}}}
+                        pagination={{pageSize: 50, showSizeChanger: true, pageSizeOptions: [20, 50, 100, 500]}}
+                        scroll={{x: true}}
+                    />
+                </div>
+                <CellEditModal
+                    open={editing !== null}
+                    title={editing && editCtx ? `编辑 ${editCtx.table} · ${cols[editing.ci]}` : ''}
+                    dbType={editing && editCtx ? editCtx.colTypes[cols[editing.ci]] : undefined}
+                    orig={editing ? cellStr(rows[editing.ri]?.[editing.ci]) : null}
+                    onCancel={() => setEditing(null)}
+                    onSave={v => void saveEdit(v)}
                 />
             </div>
         )

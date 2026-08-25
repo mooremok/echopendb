@@ -42,7 +42,7 @@ export default function App() {
     const [modalOpen, setModalOpen] = useState(false)
     const [editing, setEditing] = useState<DataSource | null>(null)
     const [siderWidth, setSiderWidth] = useState(() => loadPaneWidth('siderWidth', 220, 560, 250))
-    const [aiWidth, setAiWidth] = useState(() => loadPaneWidth('aiWidth', 280, 640, 320))
+    const [aiWidth, setAiWidth] = useState(() => loadPaneWidth('aiWidth', 280, 640, 450))
     const [tableTabs, setTableTabs] = useState<TableTab[]>([])
     const [activeTab, setActiveTab] = useState('sql')
     // 系统设置专用页（可关闭的中心页签）：左侧分区导航，AI 设置是其中一项
