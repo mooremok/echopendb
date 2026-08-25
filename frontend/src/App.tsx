@@ -485,6 +485,7 @@ export default function App() {
                 dbName={createTarget?.dbName ?? ''}
                 table=""
                 columns={[]}
+                fks={[]}
                 onCancel={() => setCreateTarget(null)}
                 onSaved={() => {
                     const t = createTarget

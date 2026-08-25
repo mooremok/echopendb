@@ -189,3 +189,115 @@ func TestBuildAlterNoChange(t *testing.T) {
 		t.Fatalf("无变更应报错，实际 %v", err)
 	}
 }
+
+func refTo(table, col string) func(*ColSpec) {
+	return func(c *ColSpec) { c.FK = &FKSpec{RefTable: table, RefColumn: col} }
+}
+
+func TestBuildStrictValidation(t *testing.T) {
+	cases := []struct {
+		name string
+		req  Request
+		want string
+	}{
+		{
+			"自增非整数", Request{Mysql: true, Table: "t", Columns: []ColSpec{
+				spec("id", "VARCHAR(20)", autoInc, withPK),
+			}}, "列 id：自增只能用于整数类型（TINYINT/SMALLINT/MEDIUMINT/INT/BIGINT）",
+		},
+		{
+			"自增未挂主键", Request{Mysql: true, Table: "t", Columns: []ColSpec{
+				spec("id", "INT", autoInc),
+			}}, "列 id：自增列必须同时勾选主键",
+		},
+		{
+			"多个自增", Request{Mysql: true, Table: "t", Columns: []ColSpec{
+				spec("a", "INT", autoInc, withPK), spec("b", "BIGINT", autoInc, withPK),
+			}}, "一张表只能有一个自增列（a、b 都勾了自增）",
+		},
+		{
+			"SQLite 勾自增", Request{Table: "t", Columns: []ColSpec{
+				spec("id", "INTEGER", autoInc, withPK),
+			}}, "列 id：SQLite 的自增由 INTEGER PRIMARY KEY 隐式提供，不能勾选自增",
+		},
+		{
+			"TEXT 主键", Request{Mysql: true, Table: "t", Columns: []ColSpec{
+				spec("id", "TEXT", withPK),
+			}}, "列 id：MySQL 的 TEXT/BLOB/JSON 类型不能做主键",
+		},
+		{
+			"JSON 主键", Request{Mysql: true, Table: "t", Columns: []ColSpec{
+				spec("id", "JSON", withPK),
+			}}, "列 id：MySQL 的 TEXT/BLOB/JSON 类型不能做主键",
+		},
+		{
+			"外键半选", Request{Mysql: true, Table: "t", Columns: []ColSpec{
+				spec("a", "INT", func(c *ColSpec) { c.FK = &FKSpec{RefTable: "u"} }),
+			}}, "列 a：外键要同时选择引用表和引用列（只清一边请把两边都清掉）",
+		},
+		{
+			"SQLite 改表加外键", Request{Alter: true, Table: "t", OrigColumns: []OrigCol{orig("id", "INTEGER", false)},
+				Columns: []ColSpec{
+					{Name: "id", Type: "INTEGER", Orig: nil},
+					spec("a", "INT", refTo("u", "id")),
+				}}, "列 a：SQLite 不支持改表添加外键，请在建表时定义",
+		},
+	}
+	for _, c := range cases {
+		if _, err := Build(c.req); err == nil || err.Error() != c.want {
+			t.Fatalf("%s: 期望错误 %q，实际 %v", c.name, c.want, err)
+		}
+	}
+}
+
+func TestBuildCreateForeignKey(t *testing.T) {
+	// MySQL：外键子句在主键之后；主键列即使勾了可空也强制 NOT NULL
+	got, err := Build(Request{Mysql: true, Table: "card", Columns: []ColSpec{
+		spec("id", "INT", autoInc, withPK),
+		spec("code", "INT", withPK, nullableCol),
+		spec("user_id", "INT", nullableCol, refTo("user", "id")),
+	}})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	want := "CREATE TABLE `card` (\n" +
+		"  `id` INT NOT NULL AUTO_INCREMENT,\n" +
+		"  `code` INT NOT NULL,\n" +
+		"  `user_id` INT,\n" +
+		"  PRIMARY KEY (`id`, `code`),\n" +
+		"  FOREIGN KEY (`user_id`) REFERENCES `user` (`id`)\n" +
+		");"
+	if got != want {
+		t.Fatalf("建表外键 DDL 不符:\n得到:\n%s\n期望:\n%s", got, want)
+	}
+	// SQLite 建表同样支持外键；自引用（引用本表）合法
+	got, err = Build(Request{Table: "node", Columns: []ColSpec{
+		spec("id", "INTEGER", withPK),
+		spec("parent_id", "INTEGER", refTo("node", "id")),
+	}})
+	if err != nil {
+		t.Fatalf("Build(SQLite): %v", err)
+	}
+	if !strings.Contains(got, `FOREIGN KEY ("parent_id") REFERENCES "node" ("id")`) {
+		t.Fatalf("SQLite 外键子句缺失: %s", got)
+	}
+}
+
+func TestBuildAlterForeignKey(t *testing.T) {
+	id := orig("id", "int", false)
+	got, err := Build(Request{Alter: true, Mysql: true, Table: "t", OrigColumns: []OrigCol{id},
+		Columns: []ColSpec{
+			{Name: "id", Type: "int", Orig: &id},
+			spec("user_id", "INT", nullableCol, refTo("user", "id")),
+		},
+	})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	// ADD FOREIGN KEY 必须跟在 ADD COLUMN 之后（引用列先存在）
+	want := "ALTER TABLE `t` ADD COLUMN `user_id` INT;\n" +
+		"ALTER TABLE `t` ADD FOREIGN KEY (`user_id`) REFERENCES `user` (`id`);"
+	if got != want {
+		t.Fatalf("改表外键 DDL 不符:\n得到:\n%s\n期望:\n%s", got, want)
+	}
+}

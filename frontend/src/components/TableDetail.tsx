@@ -176,6 +176,7 @@ export default function TableDetail({dsId, dbName, tableName, mysql, isView, vie
                     dbName={dbName}
                     table={tableName}
                     columns={info.columns}
+                    fks={info.foreignKeys}
                     onCancel={() => setDesignerOpen(false)}
                     onSaved={() => {
                         setDesignerOpen(false)

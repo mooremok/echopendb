@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useState} from 'react'
-import {Alert, App as AntApp, AutoComplete, Button, Checkbox, Input, Modal, Space, Table, Typography} from 'antd'
+import {Alert, App as AntApp, AutoComplete, Button, Checkbox, Input, Modal, Select, Space, Table, Tooltip, Typography} from 'antd'
 import {DeleteOutlined, PlusOutlined} from '@ant-design/icons'
-import {api, ColumnInfo, ddl, errMsg} from '../api'
+import {api, ColumnInfo, ddl, errMsg, ForeignKey} from '../api'
 
 // 类型候选（带典型长度参数，选后可继续编辑）。AutoComplete 允许自由输入，
 // 覆盖 ENUM('a','b') 等带参数类型与库里读回的完整类型（如 int unsigned）
@@ -15,6 +15,12 @@ const MYSQL_TYPES = [
 ].map(v => ({value: v}))
 const SQLITE_TYPES = ['INTEGER', 'TEXT', 'REAL', 'BLOB', 'NUMERIC', 'BOOLEAN', 'DATE', 'DATETIME'].map(v => ({value: v}))
 
+// 与后端 ddl.typeBase 同口径：取类型主体（丢修饰与参数），判断能否自增
+const INT_BASES = new Set(['tinyint', 'smallint', 'mediumint', 'int', 'integer', 'bigint'])
+function isIntType(t: string): boolean {
+    return INT_BASES.has(t.trim().toLowerCase().split(/[\s(]/)[0])
+}
+
 // 设计器中的一行。origName 非空 = 库里已有的列（改表时作为 diff 基线）
 interface ColRow {
     name: string
@@ -24,6 +30,7 @@ interface ColRow {
     comment: string
     auto: boolean
     pk: boolean
+    fk?: {refTable: string, refColumn: string}
     origName?: string
     origType?: string
     origNullable?: boolean
@@ -40,6 +47,7 @@ interface Props {
     dbName: string
     table: string          // 建表：初始表名；改表：现有表名
     columns: ColumnInfo[]  // 改表：现有列快照；建表：空
+    fks: ForeignKey[]      // 改表：现有外键（只展示不可改）；建表：空
     onCancel: () => void
     onSaved: () => void
 }
@@ -48,8 +56,10 @@ function blankRow(): ColRow {
     return {name: '', type: '', nullable: true, default: '', comment: '', auto: false, pk: false}
 }
 
-// 可视化建表/改表。DDL 由后端 BuildTableDDL 按方言生成（含 diff 与方言限制校验），底部实时预览。
-export default function TableDesigner({open, mysql, alter, dsId, dbName, table, columns, onCancel, onSaved}: Props) {
+// 可视化建表/改表。DDL 由后端 BuildTableDDL 按方言生成（含 diff 与方言限制校验），底部实时预览；
+// 预览报错即创建按钮禁用，严格规则（自增限整数且挂主键、MySQL TEXT/BLOB/JSON 不做主键、外键必填完整）
+// 都在后端校验，前端只做防呆交互（勾自增自动勾主键、主键锁非空、非整数类型锁自增勾选）
+export default function TableDesigner({open, mysql, alter, dsId, dbName, table, columns, fks, onCancel, onSaved}: Props) {
     const {message} = AntApp.useApp()
     const [tableName, setTableName] = useState('')
     const [tableComment, setTableComment] = useState('')
@@ -57,6 +67,10 @@ export default function TableDesigner({open, mysql, alter, dsId, dbName, table, 
     const [preview, setPreview] = useState('')
     const [previewError, setPreviewError] = useState('')
     const [saving, setSaving] = useState(false)
+    // 外键引用候选：表列表 + 表→列名（SQLite 改表加不了外键，不加载也不展示）
+    const fkEditable = !alter || mysql
+    const [refTables, setRefTables] = useState<string[]>([])
+    const [refCols, setRefCols] = useState<Record<string, string[]>>({})
 
     // 列快照只在打开时取，编辑过程中外部刷新不覆盖表单
     useEffect(() => {
@@ -80,10 +94,17 @@ export default function TableDesigner({open, mysql, alter, dsId, dbName, table, 
         })))
         setPreview('')
         setPreviewError('')
+        if (fkEditable) {
+            api.listTables(dsId, dbName).then(ts => {
+                setRefTables(ts.filter(t => t.type === 'table').map(t => t.name))
+            }).catch(e => message.error(`加载表列表失败：${errMsg(e)}`))
+            api.listTableColumns(dsId, dbName).then(setRefCols).catch(e => message.error(`加载列信息失败：${errMsg(e)}`))
+        }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open])
 
-    // 用生成的 ddl.Request 类实例化（wails 桥接要求），构造参数接受普通对象
+    // 用生成的 ddl.Request 类实例化（wails 桥接要求），构造参数接受普通对象。
+    // 外键半选（选了表没选列）照原样传给后端，由预览报错拦住——不做静默丢弃
     const reqOf = useCallback(() => new ddl.Request({
         alter,
         mysql,
@@ -97,6 +118,7 @@ export default function TableDesigner({open, mysql, alter, dsId, dbName, table, 
             comment: r.comment,
             auto: r.auto,
             pk: r.pk,
+            fk: r.fk ? new ddl.FKSpec({refTable: r.fk.refTable, refColumn: r.fk.refColumn}) : null,
             orig: r.origName ? {
                 name: r.origName, type: r.origType ?? '', nullable: r.origNullable ?? false,
                 default: r.origDefault ?? '', comment: r.origComment ?? '', auto: r.origAuto ?? false,
@@ -133,6 +155,23 @@ export default function TableDesigner({open, mysql, alter, dsId, dbName, table, 
         setRows(prev => prev.map((r, j) => j === i ? {...r, ...patch} : r))
     }
 
+    // 选定引用表：清空引用列并拉该表列，默认选中其主键（无主键则留空等用户挑）。
+    // 回写带条件：快速换表时旧表的响应晚到不得覆盖新选择
+    function pickRefTable(i: number, refTable: string) {
+        if (refTable === '') {
+            patchRow(i, {fk: undefined})
+            return
+        }
+        patchRow(i, {fk: {refTable, refColumn: ''}})
+        api.listColumns(dsId, dbName, refTable).then(cols => {
+            setRefCols(prev => ({...prev, [refTable]: cols.map(c => c.name)}))
+            const pk = cols.find(c => c.key === 'PRI')
+            if (!pk) return
+            setRows(prev => prev.map((r, j) =>
+                j === i && r.fk?.refTable === refTable ? {...r, fk: {refTable, refColumn: pk.name}} : r))
+        }).catch(e => message.error(`读取 ${refTable} 的列失败：${errMsg(e)}`))
+    }
+
     async function handleSave() {
         setSaving(true)
         try {
@@ -152,6 +191,12 @@ export default function TableDesigner({open, mysql, alter, dsId, dbName, table, 
 
     // 改 SQLite 已有列时锁掉不支持的属性编辑（仅允许改名/删除/新增）
     const lockedOf = (r: ColRow) => alter && !mysql && r.origName !== undefined
+
+    // 已有单列外键 → 只展示不可改（改/删外键约束走 SQL 工作台）；复合外键不归属单列，不在此展示
+    const existingFkByCol: Record<string, ForeignKey> = {}
+    for (const fk of fks) {
+        if (fk.columns.length === 1) existingFkByCol[fk.columns[0]] = fk
+    }
 
     const cols = [
         {
@@ -178,25 +223,75 @@ export default function TableDesigner({open, mysql, alter, dsId, dbName, table, 
         {
             title: '可空', width: 60,
             render: (_v: unknown, r: ColRow, i: number) => (
-                <Checkbox checked={r.nullable} disabled={lockedOf(r)}
-                          onChange={e => patchRow(i, {nullable: e.target.checked})}/>
+                <Tooltip title={r.pk ? '主键隐含非空' : ''}>
+                    <Checkbox checked={r.nullable} disabled={lockedOf(r) || r.pk}
+                              onChange={e => patchRow(i, {nullable: e.target.checked})}/>
+                </Tooltip>
             ),
         },
         {
             title: '主键', width: 60,
-            // 改表不支持主键变更（MySQL 删主键牵连自增列，复杂度高收益低），建表时可勾
+            // 改表不支持主键变更（MySQL 删主键牵连自增列，复杂度高收益低），建表时可勾。
+            // 勾主键自动压成非空（建表 DDL 也会强制 NOT NULL，见后端 def）
             render: (_v: unknown, r: ColRow, i: number) => (
                 <Checkbox checked={r.pk} disabled={alter}
-                          onChange={e => patchRow(i, {pk: e.target.checked})}/>
+                          onChange={e => patchRow(i, e.target.checked ? {pk: true, nullable: false} : {pk: false})}/>
             ),
         },
         ...(mysql ? [{
             title: '自增', width: 60,
-            render: (_v: unknown, r: ColRow, i: number) => (
-                <Checkbox checked={r.auto} disabled={lockedOf(r)}
-                          onChange={e => patchRow(i, {auto: e.target.checked})}/>
-            ),
+            // 严格规则见后端：只允许整数类型、必须同时是主键、一表一个。前端防呆：非整数类型/
+            // 改表新增列（改表不能加主键）锁掉勾选；勾自增自动补勾主键
+            render: (_v: unknown, r: ColRow, i: number) => {
+                const intOk = isIntType(r.type)
+                const alterNew = alter && r.origName === undefined
+                return (
+                    <Tooltip title={!intOk ? '自增仅限整数类型（TINYINT/SMALLINT/MEDIUMINT/INT/BIGINT）'
+                        : alterNew ? '改表不能新增自增列（需同时变更主键）' : ''}>
+                        <Checkbox checked={r.auto} disabled={lockedOf(r) || alterNew || !intOk}
+                                  onChange={e => patchRow(i, e.target.checked
+                                      ? {auto: true, pk: true, nullable: false}
+                                      : {auto: false})}/>
+                    </Tooltip>
+                )
+            },
         }] : []),
+        {
+            title: '外键', width: 250,
+            render: (_v: unknown, r: ColRow, i: number) => {
+                const existing = existingFkByCol[r.name]
+                if (existing !== undefined) {
+                    return (
+                        <Tooltip title="已有外键约束，修改/删除请用 SQL 工作台">
+                            <Typography.Text type="secondary" style={{fontSize: 12}}>
+                                → {existing.refTable}.{existing.refColumns[0]}
+                            </Typography.Text>
+                        </Tooltip>
+                    )
+                }
+                if (!fkEditable) return null
+                const opts = refCols[r.fk?.refTable ?? ''] ?? []
+                return (
+                    <Space size={4}>
+                        <Select
+                            size="small" style={{width: 118}} showSearch allowClear
+                            placeholder="引用表" optionFilterProp="label"
+                            value={r.fk?.refTable}
+                            options={refTables.map(t => ({value: t, label: t}))}
+                            onChange={v => pickRefTable(i, v ?? '')}
+                        />
+                        <Select
+                            size="small" style={{width: 106}} showSearch allowClear
+                            placeholder="引用列" optionFilterProp="label"
+                            value={r.fk?.refColumn}
+                            disabled={r.fk?.refTable === undefined}
+                            options={opts.map(c => ({value: c, label: c}))}
+                            onChange={v => patchRow(i, {fk: {refTable: r.fk!.refTable, refColumn: v ?? ''}})}
+                        />
+                    </Space>
+                )
+            },
+        },
         {
             title: '默认值', width: 150,
             render: (_v: unknown, r: ColRow, i: number) => (
@@ -257,7 +352,7 @@ export default function TableDesigner({open, mysql, alter, dsId, dbName, table, 
                 columns={cols}
                 dataSource={rows}
                 pagination={false}
-                scroll={{y: 320}}
+                scroll={{x: 1100, y: 320}}
             />
             <Typography.Text type="secondary" style={{display: 'block', margin: '12px 0 4px'}}>
                 SQL 预览

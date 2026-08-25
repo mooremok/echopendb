@@ -262,6 +262,20 @@ export namespace ddl {
 	        this.auto = source["auto"];
 	    }
 	}
+	export class FKSpec {
+	    refTable: string;
+	    refColumn: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new FKSpec(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.refTable = source["refTable"];
+	        this.refColumn = source["refColumn"];
+	    }
+	}
 	export class ColSpec {
 	    name: string;
 	    type: string;
@@ -270,6 +284,7 @@ export namespace ddl {
 	    comment: string;
 	    auto: boolean;
 	    pk: boolean;
+	    fk?: FKSpec;
 	    orig?: OrigCol;
 	
 	    static createFrom(source: any = {}) {
@@ -285,6 +300,7 @@ export namespace ddl {
 	        this.comment = source["comment"];
 	        this.auto = source["auto"];
 	        this.pk = source["pk"];
+	        this.fk = this.convertValues(source["fk"], FKSpec);
 	        this.orig = this.convertValues(source["orig"], OrigCol);
 	    }
 	
@@ -462,6 +478,7 @@ export namespace ddl {
 	        this.table = source["table"];
 	    }
 	}
+	
 	
 	
 	
