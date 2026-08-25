@@ -1,6 +1,6 @@
 import {forwardRef, useCallback, useEffect, useImperativeHandle, useState} from 'react'
 import {Alert, Empty, Select, Space, Tabs, Table, Tag, Typography, App as AntApp} from 'antd'
-import {api, ColumnInfo, DataSource, errMsg, StmtResult} from '../api'
+import {api, DataSource, errMsg, StmtResult} from '../api'
 import {buildSQL, SQLKind} from '../sqlTemplates'
 import SqlEditor from './SqlEditor'
 
