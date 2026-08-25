@@ -83,6 +83,50 @@ func TestProviderConfigRoundtrip(t *testing.T) {
 	}
 }
 
+func TestCustomModels(t *testing.T) {
+	s := newTestStore(t)
+	// 非内置模型保存时自动收录；内置模型不收录；重复保存不重复收录
+	if err := s.SaveProvider("glm", "glm-my-finetune", true, "sk"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveProvider("glm", "glm-5.3", true, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveProvider("glm", "glm-my-finetune", true, ""); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := s.AiConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var glm ProviderInfo
+	for _, p := range cfg.Providers {
+		if p.ID == "glm" {
+			glm = p
+		}
+	}
+	if len(glm.CustomModels) != 1 || glm.CustomModels[0] != "glm-my-finetune" {
+		t.Fatalf("内置之外应恰好收录一条自定义模型，got %v", glm.CustomModels)
+	}
+
+	// 内置模型拒删；正在使用的自定义模型拒删；先切走再删成功
+	if err := s.DeleteProviderModel("glm", "glm-5.3"); err == nil {
+		t.Fatal("内置模型不能删除")
+	}
+	if err := s.DeleteProviderModel("glm", "glm-my-finetune"); err == nil {
+		t.Fatal("使用中的模型不能删除")
+	}
+	if err := s.SaveProvider("glm", "glm-4.6", true, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteProviderModel("glm", "glm-my-finetune"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteProviderModel("glm", "glm-my-finetune"); err == nil {
+		t.Fatal("已删除的自定义模型再删应报错")
+	}
+}
+
 func TestAiFileV1Migration(t *testing.T) {
 	s := newTestStore(t)
 	enc, err := datasource.Encrypt(s.key, []byte("sk-legacy"))

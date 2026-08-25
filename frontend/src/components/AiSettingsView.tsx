@@ -117,6 +117,17 @@ export default function AiSettingsView() {
         }
     }
 
+    // 删自定义模型：内置与使用中的后端会拒绝并给出原因
+    async function delModel(m: string) {
+        if (!cur) return
+        try {
+            await api.deleteAiProviderModel(cur.id, m)
+            await reload(true)
+        } catch (e) {
+            message.error(errMsg(e))
+        }
+    }
+
     function openSkill(sk: AiSkill | null) {
         setEditId(sk ? sk.id : '')
         setEditName(sk?.name ?? '')
@@ -202,14 +213,32 @@ export default function AiSettingsView() {
                                 />
                             </div>
                             <div>
-                                <Typography.Text type="secondary">模型（可下拉选择，也可直接填写新模型名）</Typography.Text>
+                                <Typography.Text type="secondary">
+                                    模型（可下拉选择，也可直接填写新模型名——保存后自动收进自定义，内置列表落后也不怕）
+                                </Typography.Text>
                                 <AutoComplete
                                     style={{width: '100%'}}
                                     value={model}
                                     onChange={setModel}
-                                    options={cur.models.map(m => ({value: m}))}
+                                    options={[
+                                        {label: '常用', options: cur.models.map(m => ({value: m}))},
+                                        ...(cur.customModels.length > 0
+                                            ? [{label: '自定义', options: cur.customModels.map(m => ({value: m}))}]
+                                            : []),
+                                    ]}
                                     placeholder="例如常用模型里的任一个"
                                 />
+                                {cur.customModels.length > 0 && (
+                                    <div style={{display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6}}>
+                                        {cur.customModels.map(m => (
+                                            <Tag key={m} closable
+                                                 onClose={e => {
+                                                     e.preventDefault() // 显隐交给数据：后端拒绝（使用中/内置）时标签不能消失
+                                                     void delModel(m)
+                                                 }}>{m}</Tag>
+                                        ))}
+                                    </div>
+                                )}
                             </div>
                             {cur.thinking && (
                                 <div style={{display: 'flex', alignItems: 'center', gap: 8}}>

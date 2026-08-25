@@ -366,6 +366,15 @@ func (a *App) UseAiProvider(id string) error {
 	return st.UseProvider(id)
 }
 
+// DeleteAiProviderModel 删除某供应商的自定义模型（内置与使用中的拒绝删除）
+func (a *App) DeleteAiProviderModel(id, model string) error {
+	st, err := a.ensureAiStore()
+	if err != nil {
+		return err
+	}
+	return st.DeleteProviderModel(id, model)
+}
+
 // TestAiProvider 测供应商连通性；apiKey 留空则用已保存的 Key（都没配置则显式报错）。
 // 模型优先用该供应商已配置的，其次注册表第一个常用模型；只发 max_tokens=1 的最省请求
 func (a *App) TestAiProvider(id, apiKey string) error {

@@ -354,7 +354,7 @@ export default function AiPanel({target, onRunSQL, onOpenSettings}: {
                             style={{minWidth: 150, maxWidth: 220, flex: 'none'}}
                             placeholder="选择模型"
                             value={cur?.model || undefined}
-                            options={[...new Set([cur?.model, ...(cur?.models ?? [])].filter(Boolean))].map(m => ({value: m, label: m}))}
+                            options={[...new Set([cur?.model, ...(cur?.models ?? []), ...(cur?.customModels ?? [])].filter(Boolean))].map(m => ({value: m, label: m}))}
                             disabled={!hasKey}
                             onChange={m => void pickModel(m)}
                         />

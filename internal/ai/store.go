@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -23,12 +24,13 @@ type ProviderInfo struct {
 	ID         string   `json:"id"`
 	Name       string   `json:"name"`
 	BaseURL    string   `json:"baseUrl"`
-	Models     []string `json:"models"`
-	Thinking   bool     `json:"thinking"`   // 供应商是否支持思考模式开关
+	Models     []string `json:"models"`        // 内置常用模型
+	Thinking   bool     `json:"thinking"`      // 供应商是否支持思考模式开关
 	KeyURL     string   `json:"keyUrl"`
-	Model      string   `json:"model"`      // 已选模型，未配置为空
-	ThinkingOn bool     `json:"thinkingOn"` // 用户的思考模式开关（仅 Thinking=true 时有意义）
+	Model      string   `json:"model"`         // 已选模型，未配置为空
+	ThinkingOn bool     `json:"thinkingOn"`    // 用户的思考模式开关（仅 Thinking=true 时有意义）
 	HasKey     bool     `json:"hasKey"`
+	CustomModels []string `json:"customModels"` // 用户自定义模型（内置之外，保存时自动收录）
 }
 
 // AiConfig 全部供应商配置与当前使用哪一个
@@ -62,9 +64,10 @@ type Store struct {
 
 // providerState 某供应商已保存的配置（Key 加密落盘）
 type providerState struct {
-	APIKeyEnc string `json:"apiKeyEnc"`
-	Model     string `json:"model"`
-	Thinking  bool   `json:"thinking"`
+	APIKeyEnc string   `json:"apiKeyEnc"`
+	Model     string   `json:"model"`
+	Thinking  bool     `json:"thinking"`
+	Models    []string `json:"models,omitempty"` // 自定义模型（内置之外的，保存时自动收录）
 }
 
 // aiFile ai.json 的落盘形态。v1 只有单一 provider/model/thinking/apiKeyEnc，
@@ -176,20 +179,27 @@ func (s *Store) AiConfig() (AiConfig, error) {
 	out := AiConfig{Active: f.Provider, Providers: make([]ProviderInfo, 0, len(list))}
 	for _, p := range list {
 		st, saved := f.Providers[p.ID]
+		custom := st.Models
+		if custom == nil {
+			custom = []string{}
+		}
 		out.Providers = append(out.Providers, ProviderInfo{
 			ID: p.ID, Name: p.Name, BaseURL: p.BaseURL, Models: p.Models,
 			Thinking: p.Thinking, KeyURL: p.KeyURL,
-			Model:      st.Model,
-			ThinkingOn: p.Thinking && (!saved || st.Thinking), // 未保存过时默认开
-			HasKey:     st.APIKeyEnc != "",
+			Model:        st.Model,
+			ThinkingOn:   p.Thinking && (!saved || st.Thinking), // 未保存过时默认开
+			HasKey:       st.APIKeyEnc != "",
+			CustomModels: custom,
 		})
 	}
 	return out, nil
 }
 
-// SaveProvider 保存某供应商的模型与思考开关；apiKey 留空表示沿用已保存的 Key
+// SaveProvider 保存某供应商的模型与思考开关；apiKey 留空表示沿用已保存的 Key。
+// 模型名不在内置列表时自动收进该供应商的自定义模型，避免内置列表落后于供应商上新
 func (s *Store) SaveProvider(id, model string, thinking bool, apiKey string) error {
-	if _, err := FindProvider(id); err != nil {
+	p, err := FindProvider(id)
+	if err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -200,6 +210,9 @@ func (s *Store) SaveProvider(id, model string, thinking bool, apiKey string) err
 	}
 	st := f.Providers[id]
 	st.Model, st.Thinking = model, thinking
+	if model != "" && !slices.Contains(p.Models, model) && !slices.Contains(st.Models, model) {
+		st.Models = append(st.Models, model)
+	}
 	if apiKey != "" {
 		enc, err := datasource.Encrypt(s.key, []byte(apiKey))
 		if err != nil {
@@ -207,6 +220,33 @@ func (s *Store) SaveProvider(id, model string, thinking bool, apiKey string) err
 		}
 		st.APIKeyEnc = enc
 	}
+	f.Providers[id] = st
+	return s.writeAiLocked(f)
+}
+
+// DeleteProviderModel 删除某供应商的自定义模型；内置模型与正在使用的模型拒绝删除
+func (s *Store) DeleteProviderModel(id, model string) error {
+	p, err := FindProvider(id)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(p.Models, model) {
+		return errors.New("内置模型不能删除")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.readAiLocked()
+	if err != nil {
+		return err
+	}
+	st := f.Providers[id]
+	if st.Model == model {
+		return errors.New("该模型正在使用，先切换到其他模型再删除")
+	}
+	if !slices.Contains(st.Models, model) {
+		return errors.New("该自定义模型不存在: " + model)
+	}
+	st.Models = slices.DeleteFunc(st.Models, func(m string) bool { return m == model })
 	f.Providers[id] = st
 	return s.writeAiLocked(f)
 }

@@ -10,6 +10,7 @@ export namespace ai {
 	    model: string;
 	    thinkingOn: boolean;
 	    hasKey: boolean;
+	    customModels: string[];
 	
 	    static createFrom(source: any = {}) {
 	        return new ProviderInfo(source);
@@ -26,6 +27,7 @@ export namespace ai {
 	        this.model = source["model"];
 	        this.thinkingOn = source["thinkingOn"];
 	        this.hasKey = source["hasKey"];
+	        this.customModels = source["customModels"];
 	    }
 	}
 	export class AiConfig {
