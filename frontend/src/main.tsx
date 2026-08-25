@@ -16,6 +16,8 @@ window.addEventListener('error', e => {
 window.addEventListener('unhandledrejection', e => {
     void writeClientLog(`未处理的 Promise 拒绝 ${String(e.reason)}`)
 })
+// 启动标记：日志里出现这行 = 窗口加载的是本构建；排查「窗口跑旧代码」一锤定音（发布时随版本改）
+void writeClientLog('[app] 前端已加载 build=2026-08-25-1')
 
 // 桌面应用主题：13px 密度、发丝线边框、无彩色按钮阴影、快动效。
 // 色板与 style.css 的设计令牌同源，改一处记得同步另一处。
