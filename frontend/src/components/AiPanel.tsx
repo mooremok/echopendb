@@ -1,7 +1,7 @@
 import {isValidElement, useEffect, useRef, useState} from 'react'
 import type {ReactNode} from 'react'
 import {Alert, App as AntApp, Button, Empty, Input, Select, Spin, Tooltip, Typography} from 'antd'
-import {ClearOutlined, ArrowUpOutlined, RobotOutlined, RightOutlined, StopOutlined, SettingOutlined} from '@ant-design/icons'
+import {ClearOutlined, ArrowUpOutlined, RobotOutlined, RightOutlined, StopOutlined} from '@ant-design/icons'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {api, errMsg, ai, EventsOn, AiConfig, AiSkill} from '../api'
@@ -32,10 +32,9 @@ interface AiChunk {
     error?: string
 }
 
-export default function AiPanel({target, onRunSQL, onOpenSettings}: {
+export default function AiPanel({target, onRunSQL}: {
     target: AiTarget | null
     onRunSQL?: (sql: string) => void
-    onOpenSettings: () => void
 }) {
     const {message, modal} = AntApp.useApp()
     const [cfg, setCfg] = useState<AiConfig | null>(null)
@@ -136,8 +135,7 @@ export default function AiPanel({target, onRunSQL, onOpenSettings}: {
         const text = input.trim()
         if (!text || streaming) return
         if (!cur?.hasKey || !cur.model) {
-            message.warning('先在 AI 设置里配置 API Key 和模型')
-            onOpenSettings()
+            message.warning('先在系统设置 → AI 设置里配置 API Key 和模型')
             return
         }
         const aid = crypto.randomUUID()
@@ -270,9 +268,6 @@ export default function AiPanel({target, onRunSQL, onOpenSettings}: {
                     <Button size="small" type="text" icon={<ClearOutlined/>} onClick={clearChat}
                             disabled={msgs.length === 0 && !streaming}/>
                 </Tooltip>
-                <Tooltip title="AI 设置与技能">
-                    <Button size="small" type="text" icon={<SettingOutlined/>} onClick={onOpenSettings}/>
-                </Tooltip>
             </div>
             <div style={{padding: '0 12px 8px'}}>
                 <Select
@@ -302,11 +297,8 @@ export default function AiPanel({target, onRunSQL, onOpenSettings}: {
                     ) : (
                         <div style={{marginTop: 96, textAlign: 'center'}}>
                             <Typography.Paragraph type="secondary">
-                                先配置任一供应商的 API Key 才能对话（Key 本地加密存储）
+                                先配置任一供应商的 API Key 才能对话（标题栏齿轮 → 系统设置，Key 本地加密存储）
                             </Typography.Paragraph>
-                            <Button type="primary" icon={<SettingOutlined/>} onClick={onOpenSettings}>
-                                打开 AI 设置
-                            </Button>
                         </div>
                     )
                 ) : (

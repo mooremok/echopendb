@@ -436,10 +436,7 @@ export default function App() {
                 width: aiWidth, flex: 'none', position: 'relative',
                 background: 'var(--bg-panel)', borderLeft: '1px solid var(--border)', overflow: 'hidden',
             }}>
-                <AiPanel target={aiTarget} onOpenSettings={() => {
-                    setSettingsOpen(true)
-                    setActiveTab('settings')
-                }} onRunSQL={sql => {
+                <AiPanel target={aiTarget} onRunSQL={sql => {
                     if (!aiTarget) return
                     // 结果落到 SQL 工作台：切过去并把执行目标对齐到 AI 用的目标
                     setActiveTab('sql')
