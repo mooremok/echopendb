@@ -187,8 +187,9 @@ export default function App() {
     const workbenchRef = useRef<WorkbenchHandle>(null)
     const treeRef = useRef<TreeHandle>(null)
 
-    // 对象树右键「生成 SQL」→ 工作台切换目标并填入模板
+    // 对象树右键「生成 SQL」→ 切到工作台页签、对齐目标下拉并填入模板
     const handleGenSQL = useCallback((t: TableTarget, kind: SQLKind) => {
+        setActiveTab('sql')
         workbenchRef.current?.applyTemplate(t.dsId, t.dbName, t.tableName, kind)
     }, [])
 

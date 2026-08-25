@@ -114,20 +114,12 @@ const Workbench = forwardRef<WorkbenchHandle, Props>(function Workbench({dataSou
         void execWith(dsId, dbName, sql)
     }, [execWith])
 
-    const applyTemplate = useCallback(async (dsId: string, dbName: string, table: string, kind: SQLKind) => {
+    // 对象树右键「生成 SQL」入口：模板不含列信息（除 SELECT 外都是待补全的骨架），同步填充即可
+    const applyTemplate = useCallback((dsId: string, dbName: string, table: string, kind: SQLKind) => {
         setTarget(prev => prev && prev.dsId === dsId && prev.dbName === dbName ? prev : {dsId, dbName})
         const mysqlDialect = dataSources.find(d => d.id === dsId)?.type === 'mysql'
-        let cols: ColumnInfo[] = []
-        if (kind !== 'select') {
-            try {
-                cols = await api.listColumns(dsId, dbName, table)
-            } catch (e) {
-                message.error(errMsg(e))
-                return
-            }
-        }
-        setDoc(buildSQL(kind, table, mysqlDialect, cols))
-    }, [dataSources, message])
+        setDoc(buildSQL(kind, table, mysqlDialect))
+    }, [dataSources])
 
     useImperativeHandle(ref, () => ({applyTemplate, runSQL}), [applyTemplate, runSQL])
 
