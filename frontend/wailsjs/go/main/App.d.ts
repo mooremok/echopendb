@@ -5,6 +5,7 @@ import {ddl} from '../models';
 import {sqlrun} from '../models';
 import {meta} from '../models';
 import {datasource} from '../models';
+import {sqlfav} from '../models';
 
 export function AddAiProviderModel(arg1:string,arg2:string):Promise<void>;
 
@@ -26,6 +27,8 @@ export function DeleteDataSource(arg1:string):Promise<void>;
 
 export function DeleteSkill(arg1:string):Promise<void>;
 
+export function DeleteSqlFav(arg1:string):Promise<void>;
+
 export function ExecuteSQL(arg1:string,arg2:string,arg3:string):Promise<Array<sqlrun.StmtResult>>;
 
 export function GetAiChatState():Promise<ai.ChatState>;
@@ -46,11 +49,17 @@ export function ListDatabases(arg1:string):Promise<Array<string>>;
 
 export function ListSkills():Promise<Array<ai.Skill>>;
 
+export function ListSqlFavs():Promise<Array<sqlfav.Fav>>;
+
 export function ListTableColumns(arg1:string,arg2:string):Promise<Record<string, Array<string>>>;
 
 export function ListTables(arg1:string,arg2:string):Promise<Array<meta.TableInfo>>;
 
+export function ParseSqlRefs(arg1:string):Promise<sqlfav.Refs>;
+
 export function PickSQLiteFile():Promise<string>;
+
+export function RewriteSqlRefs(arg1:string,arg2:boolean,arg3:string,arg4:Record<string, string>):Promise<string>;
 
 export function SaveAiChatState(arg1:ai.ChatState):Promise<void>;
 
@@ -59,6 +68,8 @@ export function SaveAiProvider(arg1:string,arg2:string,arg3:boolean,arg4:string)
 export function SaveDataSource(arg1:datasource.DataSource):Promise<datasource.DataSource>;
 
 export function SaveSkill(arg1:ai.Skill):Promise<ai.Skill>;
+
+export function SaveSqlFav(arg1:sqlfav.Fav):Promise<sqlfav.Fav>;
 
 export function TestAiProvider(arg1:string,arg2:string):Promise<void>;
 

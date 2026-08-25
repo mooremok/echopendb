@@ -1,11 +1,13 @@
 import {useState} from 'react'
 import {Typography} from 'antd'
 import AiSettingsView from './AiSettingsView'
+import FavSqlView from './FavSqlView'
 
-// 系统设置（中心页签）：左侧分区导航，右侧是该分区内容。目前只有 AI 设置，
-// 后续新增分区在 SECTIONS 里加一行（内容组件自带的左侧列表就嵌在分区内容里）。
+// 系统设置（中心页签）：左侧分区导航，右侧是该分区内容。目前有 AI 设置和
+// SQL 收藏，后续新增分区在 SECTIONS 里加一行（内容组件自带的左侧列表就嵌在分区内容里）。
 const SECTIONS = [
     {key: 'ai', label: 'AI 设置', render: () => <AiSettingsView/>},
+    {key: 'sqlfav', label: 'SQL 收藏', render: () => <FavSqlView/>},
 ]
 
 export default function SettingsView() {

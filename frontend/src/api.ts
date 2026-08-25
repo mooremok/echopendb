@@ -9,6 +9,7 @@ import {
     DeleteDataSource,
     DeleteAiProviderModel,
     DeleteSkill,
+    DeleteSqlFav,
     ExecuteSQL,
     GetAiChatState,
     GetAiConfig,
@@ -19,19 +20,23 @@ import {
     ListDataSources,
     ListDatabases,
     ListSkills,
+    ListSqlFavs,
     ListTableColumns,
     ListTables,
+    ParseSqlRefs,
     PickSQLiteFile,
+    RewriteSqlRefs,
     SaveAiChatState,
     SaveAiProvider,
     SaveDataSource,
     SaveSkill,
+    SaveSqlFav,
     TestAiProvider,
     TestDataSource,
     UseAiProvider,
     WriteClientLog,
 } from '../wailsjs/go/main/App'
-import {ai, datasource, ddl, meta, sqlrun} from '../wailsjs/go/models'
+import {ai, datasource, ddl, meta, sqlfav, sqlrun} from '../wailsjs/go/models'
 
 export type DataSource = datasource.DataSource
 export type TableInfo = meta.TableInfo
@@ -45,7 +50,10 @@ export type AiConfig = ai.AiConfig
 export type ProviderInfo = ai.ProviderInfo
 export const AiSkill = ai.Skill
 export type AiSkill = ai.Skill
-export {datasource, meta, ddl, ai}
+export const SqlFav = sqlfav.Fav
+export type SqlFav = sqlfav.Fav
+export type SqlRefs = sqlfav.Refs
+export {datasource, meta, ddl, ai, sqlfav}
 export {EventsOn, WindowMinimise, WindowToggleMaximise, Quit, WindowIsMaximised} from '../wailsjs/runtime'
 
 // wails 桥接把 Go 错误拒绝为 Error 对象或字符串，统一取纯文本，避免「Error:」前缀
@@ -90,6 +98,11 @@ export const api = {
     listSkills: ListSkills,
     saveSkill: SaveSkill,
     deleteSkill: DeleteSkill,
+    listSqlFavs: ListSqlFavs,
+    saveSqlFav: SaveSqlFav,
+    deleteSqlFav: DeleteSqlFav,
+    parseSqlRefs: ParseSqlRefs,
+    rewriteSqlRefs: RewriteSqlRefs,
     getTableDDL: GetTableDDL,
     aiChat: AiChat,
     aiStop: AiStop,

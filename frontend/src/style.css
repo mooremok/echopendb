@@ -461,6 +461,27 @@ body .ai-send.ai-send-busy.ant-btn-primary { color: var(--send-busy); }
 .ai-prv-flag { grid-area: flag; }
 .ai-prv-flag .ant-tag { margin-inline-end: 0; }
 
+/* ---- 导入收藏面板：收藏列表行（原生 button 重置样式，靠令牌配色） ---- */
+.fav-pick {
+    display: grid;
+    grid-template-areas: 'name' 'sub';
+    row-gap: 2px;
+    width: 100%;
+    padding: 6px 10px;
+    border: none;
+    border-bottom: 1px solid var(--hairline);
+    background: none;
+    cursor: pointer;
+    text-align: left;
+    color: var(--text-1);
+    font: inherit;
+}
+.fav-pick:last-child { border-bottom: none; }
+.fav-pick:hover { background: var(--bg-hover); }
+.fav-pick-on { background: var(--bg-sel); }
+.fav-pick-name { grid-area: name; font-weight: 600; font-size: 13px; }
+.fav-pick-sub { grid-area: sub; color: var(--text-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 .ai-bubble-user {
     background: var(--accent-dim);
     border-radius: var(--r-md);

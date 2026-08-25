@@ -42,6 +42,10 @@ export function DeleteSkill(arg1) {
   return window['go']['main']['App']['DeleteSkill'](arg1);
 }
 
+export function DeleteSqlFav(arg1) {
+  return window['go']['main']['App']['DeleteSqlFav'](arg1);
+}
+
 export function ExecuteSQL(arg1, arg2, arg3) {
   return window['go']['main']['App']['ExecuteSQL'](arg1, arg2, arg3);
 }
@@ -82,6 +86,10 @@ export function ListSkills() {
   return window['go']['main']['App']['ListSkills']();
 }
 
+export function ListSqlFavs() {
+  return window['go']['main']['App']['ListSqlFavs']();
+}
+
 export function ListTableColumns(arg1, arg2) {
   return window['go']['main']['App']['ListTableColumns'](arg1, arg2);
 }
@@ -90,8 +98,16 @@ export function ListTables(arg1, arg2) {
   return window['go']['main']['App']['ListTables'](arg1, arg2);
 }
 
+export function ParseSqlRefs(arg1) {
+  return window['go']['main']['App']['ParseSqlRefs'](arg1);
+}
+
 export function PickSQLiteFile() {
   return window['go']['main']['App']['PickSQLiteFile']();
+}
+
+export function RewriteSqlRefs(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['RewriteSqlRefs'](arg1, arg2, arg3, arg4);
 }
 
 export function SaveAiChatState(arg1) {
@@ -108,6 +124,10 @@ export function SaveDataSource(arg1) {
 
 export function SaveSkill(arg1) {
   return window['go']['main']['App']['SaveSkill'](arg1);
+}
+
+export function SaveSqlFav(arg1) {
+  return window['go']['main']['App']['SaveSqlFav'](arg1);
 }
 
 export function TestAiProvider(arg1, arg2) {

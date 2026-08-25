@@ -1,9 +1,11 @@
-import {forwardRef, useCallback, useEffect, useImperativeHandle, useState} from 'react'
+import {forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState} from 'react'
 import type {ComponentProps} from 'react'
-import {Alert, Empty, Select, Space, Tabs, Table, Tag, Typography, App as AntApp} from 'antd'
-import {api, ddl, DataSource, errMsg, StmtResult, writeClientLog} from '../api'
+import {Alert, Empty, Input, Modal, Select, Space, Tabs, Table, Tag, Typography, App as AntApp} from 'antd'
+import {api, ddl, DataSource, errMsg, SqlFav, StmtResult, writeClientLog} from '../api'
 import {buildSQL, SQLKind} from '../sqlTemplates'
 import SqlEditor from './SqlEditor'
+import type {SqlEditorHandle} from './SqlEditor'
+import {FavEditModal} from './FavSqlView'
 import {CellEditModal, ResizableTh, cellStr, mkCell, useColResize} from './GridShared'
 import {detectSingleTable} from './gridDetect'
 
@@ -39,6 +41,11 @@ const Workbench = forwardRef<WorkbenchHandle, Props>(function Workbench({dataSou
     const [activeKey, setActiveKey] = useState('0')
     // SQL 编辑器补全 schema：表名 → 列名列表
     const [sqlSchema, setSqlSchema] = useState<Record<string, string[]>>({})
+    // 右键收藏的待确认草稿（FavEditModal 里解析预填表）；导入面板开关。
+    // 草稿对象打开时构建一次存进 state，避免 Workbench 重渲染生成新对象触发弹窗重置
+    const [favDraft, setFavDraft] = useState<SqlFav | null>(null)
+    const [importOpen, setImportOpen] = useState(false)
+    const editorRef = useRef<SqlEditorHandle>(null)
 
     const ds = target ? dataSources.find(d => d.id === target.dsId) : undefined
     const mysql = ds?.type === 'mysql'
@@ -169,8 +176,13 @@ const Workbench = forwardRef<WorkbenchHandle, Props>(function Workbench({dataSou
                 />
             </Space>
             <div style={{flex: '1 1 50%', minHeight: 160}}>
-                <SqlEditor value={doc} onChange={setDoc} mysql={mysql} running={running} onRun={handleRun}
-                           schema={sqlSchema} databases={mysql ? dbOptions : []} currentDb={mysql ? (target?.dbName ?? '') : ''}/>
+                <SqlEditor ref={editorRef} value={doc} onChange={setDoc} mysql={mysql} running={running} onRun={handleRun}
+                           schema={sqlSchema} databases={mysql ? dbOptions : []} currentDb={mysql ? (target?.dbName ?? '') : ''}
+                           onFavorite={sql => setFavDraft(new SqlFav({
+                               id: '', name: '', sql,
+                               db: target?.dbName ?? '', tables: [], mysql,
+                           }))}
+                           onImport={() => setImportOpen(true)}/>
             </div>
             <div style={{flex: '1 1 50%', minHeight: 160, overflow: 'auto'}}>
                 {results === null ? (
@@ -190,6 +202,22 @@ const Workbench = forwardRef<WorkbenchHandle, Props>(function Workbench({dataSou
                     />
                 )}
             </div>
+            <FavEditModal
+                open={favDraft !== null}
+                fav={favDraft}
+                onCancel={() => setFavDraft(null)}
+            />
+            <ImportFavModal
+                open={importOpen}
+                mysql={mysql}
+                dbName={target?.dbName ?? ''}
+                curTables={Object.keys(sqlSchema)}
+                onInsert={sql => {
+                    editorRef.current?.insertSql(sql)
+                    message.success('已导入编辑器')
+                }}
+                onClose={() => setImportOpen(false)}
+            />
         </div>
     )
 })
@@ -358,6 +386,123 @@ function ResultPane({r, idx, target, onStmtDone}: {
         <Typography.Text style={{padding: 8, display: 'block'}}>
             影响 {r.affected} 行{extra} · {r.costMs} ms
         </Typography.Text>
+    )
+}
+
+// 导入收藏面板：上方搜索并选一条收藏，下方把收藏引用的表映射到当前库的表（默认同名），
+// 确认导入时按当前工作台改写——MySQL 把库名前缀换成当前库，SQLite 去掉库名前缀，
+// 表名按映射替换——再由编辑器插入（有选区替换选区，否则追加到末尾）。
+function ImportFavModal({open, mysql, dbName, curTables, onInsert, onClose}: {
+    open: boolean
+    mysql: boolean
+    dbName: string
+    curTables: string[]
+    onInsert: (sql: string) => void
+    onClose: () => void
+}) {
+    const {message} = AntApp.useApp()
+    const [favs, setFavs] = useState<SqlFav[]>([])
+    const [kw, setKw] = useState('')
+    const [selId, setSelId] = useState('')
+    const [tableMap, setTableMap] = useState<Record<string, string>>({})
+
+    useEffect(() => {
+        if (!open) return
+        setKw('')
+        setSelId('')
+        setTableMap({})
+        api.listSqlFavs().then(setFavs).catch(e => message.error(errMsg(e)))
+    }, [open, message])
+
+    const sel = favs.find(f => f.id === selId)
+    const shown = kw.trim() === ''
+        ? favs
+        : favs.filter(f => `${f.name} ${f.db} ${(f.tables ?? []).join(' ')} ${f.sql}`.toLowerCase().includes(kw.trim().toLowerCase()))
+
+    async function doImport() {
+        if (!sel) return
+        // 只传改了的映射，同名表走原样保留
+        const map: Record<string, string> = {}
+        for (const t of sel.tables ?? []) {
+            const v = tableMap[t] ?? t
+            if (v && v !== t) map[t] = v
+        }
+        try {
+            const out = await api.rewriteSqlRefs(sel.sql, mysql, dbName, map)
+            onInsert(out)
+            onClose()
+        } catch (e) {
+            message.error(errMsg(e))
+        }
+    }
+
+    return (
+        <Modal
+            open={open}
+            title="导入收藏 SQL"
+            okText="导入"
+            cancelText="取消"
+            width={720}
+            onCancel={onClose}
+            onOk={() => void doImport()}
+            okButtonProps={{disabled: sel === undefined}}
+        >
+            <Input.Search allowClear value={kw} onChange={e => setKw(e.target.value)} placeholder="搜索名称、表或 SQL"/>
+            <div style={{maxHeight: 180, overflow: 'auto', margin: '8px 0', border: '1px solid var(--border)', borderRadius: 6}}>
+                {shown.length === 0 ? (
+                    <Typography.Text type="secondary" style={{display: 'block', padding: 12}}>
+                        {favs.length === 0 ? '还没有收藏，先在编辑器里选中语句右键收藏' : '没有匹配的收藏'}
+                    </Typography.Text>
+                ) : shown.map(f => (
+                    <button key={f.id} type="button"
+                            className={'fav-pick' + (f.id === selId ? ' fav-pick-on' : '')}
+                            onClick={() => {
+                                setSelId(f.id)
+                                setTableMap({})
+                            }}>
+                        <span className="fav-pick-name">
+                            {f.name}
+                            <Tag bordered={false} style={{marginLeft: 6}}>{f.mysql ? 'MySQL' : 'SQLite'}</Tag>
+                        </span>
+                        <span className="fav-pick-sub">{[f.db, ...(f.tables ?? [])].filter(Boolean).join(' · ')}</span>
+                    </button>
+                ))}
+            </div>
+            {sel && (
+                <>
+                    {sel.mysql !== mysql && (
+                        <Alert type="warning" showIcon style={{marginBottom: 8}}
+                               message={`这条收藏来自 ${sel.mysql ? 'MySQL' : 'SQLite'}，与当前数据源方言不同，导入后可能需要手工调整`}/>
+                    )}
+                    <Typography.Text type="secondary" style={{fontSize: 12}}>
+                        {mysql
+                            ? `语句中的库名前缀将改写为「${dbName || '（未选库）'}」，裸表名在当前库执行`
+                            : 'SQLite 无跨库限定名，语句中的库名前缀（如有）会被去掉，表在当前库执行'}
+                    </Typography.Text>
+                    {(sel.tables ?? []).length > 0 && (
+                        <div style={{margin: '8px 0'}}>
+                            <Typography.Text type="secondary">表映射（把收藏里的表换成当前库的表，默认同名不改）</Typography.Text>
+                            {sel.tables!.map(t => (
+                                <div key={t} style={{display: 'flex', alignItems: 'center', gap: 8, padding: '2px 0'}}>
+                                    <span style={{minWidth: 120, fontFamily: 'var(--font-mono)', fontSize: 12}}>{t}</span>
+                                    <span>→</span>
+                                    <Select
+                                        size="small"
+                                        showSearch
+                                        style={{minWidth: 220}}
+                                        value={tableMap[t] ?? t}
+                                        options={[...new Set([...curTables, ...sel.tables!])]
+                                            .map(x => ({value: x, label: x}))}
+                                        onChange={v => setTableMap(prev => ({...prev, [t]: v}))}
+                                    />
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                    <pre className="sql-preview" style={{maxHeight: 160, overflow: 'auto', marginBottom: 0}}>{sel.sql}</pre>
+                </>
+            )}
+        </Modal>
     )
 }
 

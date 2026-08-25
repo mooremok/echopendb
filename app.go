@@ -19,6 +19,7 @@ import (
 	"echopendb/internal/datasource"
 	"echopendb/internal/ddl"
 	"echopendb/internal/meta"
+	"echopendb/internal/sqlfav"
 	"echopendb/internal/sqlrun"
 )
 
@@ -454,6 +455,59 @@ func (a *App) DeleteSkill(id string) error {
 		return err
 	}
 	return st.DeleteSkill(id)
+}
+
+// ensureFavStore 懒初始化 SQL 收藏存储（与数据源/技能同一配置目录）
+func (a *App) ensureFavStore() (*sqlfav.Store, error) {
+	dir, err := datasource.DefaultDir()
+	if err != nil {
+		return nil, err
+	}
+	return sqlfav.NewStore(dir)
+}
+
+// ListSqlFavs 全部 SQL 收藏
+func (a *App) ListSqlFavs() ([]sqlfav.Fav, error) {
+	st, err := a.ensureFavStore()
+	if err != nil {
+		return nil, err
+	}
+	return st.List()
+}
+
+// SaveSqlFav 新增或更新 SQL 收藏（ID 空为新增）
+func (a *App) SaveSqlFav(f sqlfav.Fav) (sqlfav.Fav, error) {
+	st, err := a.ensureFavStore()
+	if err != nil {
+		return f, err
+	}
+	f.Name = strings.TrimSpace(f.Name)
+	f.SQL = strings.TrimSpace(f.SQL)
+	if f.Name == "" || f.SQL == "" {
+		return f, errors.New("收藏的名称和 SQL 不能为空")
+	}
+	err = st.Save(&f)
+	return f, err
+}
+
+// DeleteSqlFav 删除 SQL 收藏
+func (a *App) DeleteSqlFav(id string) error {
+	st, err := a.ensureFavStore()
+	if err != nil {
+		return err
+	}
+	return st.Delete(id)
+}
+
+// ParseSqlRefs 解析 SQL 里引用到的库与表（收藏确认弹窗预填用）
+func (a *App) ParseSqlRefs(sqlText string) sqlfav.Refs {
+	return sqlfav.ParseRefs(sqlText)
+}
+
+// RewriteSqlRefs 导入收藏时按当前工作台改写库表引用：
+// MySQL 目标把限定前缀换成当前库，SQLite 目标删掉前缀；表名按映射替换
+func (a *App) RewriteSqlRefs(sqlText string, mysql bool, targetDb string, tableMap map[string]string) string {
+	return sqlfav.RewriteRefs(sqlText, mysql, targetDb, tableMap)
 }
 
 // GetAiChatState 上次的聊天记录与选中的表上下文（重启恢复）

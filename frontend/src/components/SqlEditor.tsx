@@ -1,4 +1,4 @@
-import {useEffect, useRef} from 'react'
+import {forwardRef, useEffect, useImperativeHandle, useRef, useState} from 'react'
 import {Compartment, EditorState, Prec} from '@codemirror/state'
 import {EditorView, keymap} from '@codemirror/view'
 import {indentWithTab} from '@codemirror/commands'
@@ -8,7 +8,7 @@ import type {Completion, CompletionContext, CompletionResult} from '@codemirror/
 import {MySQL, SQLite, sql} from '@codemirror/lang-sql'
 import {classHighlighter} from '@lezer/highlight'
 import {syntaxHighlighting} from '@codemirror/language'
-import {Button, Typography} from 'antd'
+import {Button, Dropdown, Typography} from 'antd'
 import {CaretRightOutlined} from '@ant-design/icons'
 
 // 语法高亮走 classHighlighter：只给 token 挂稳定的 tok-* 类、不上色，
@@ -23,10 +23,20 @@ interface Props {
     mysql: boolean
     running: boolean
     onRun: (sqlText: string) => void
+    // 右键「收藏选中语句」：传入当前选中文本（仅有选区时菜单项可点）
+    onFavorite?: (selected: string) => void
+    // 右键「导入收藏 SQL」：弹导入面板（由 Workbench 承载）
+    onImport?: () => void
     // 补全数据：当前库的 表名→列名；MySQL 再给全部库名与当前库名（库名/表名/字段名补全）
     schema: Record<string, string[]>
     databases: string[]
     currentDb: string
+}
+
+// 编辑器命令接口：导入面板把改写后的 SQL 写回编辑器
+export interface SqlEditorHandle {
+    // 有选区替换选区，否则追加到文档末尾（文档非空且未以换行结尾时先补一个换行）
+    insertSql: (text: string) => void
 }
 
 // lang-sql 补全结构：MySQL 用嵌套 schema（库名→表→列）+ defaultSchema 把当前库的表提到顶层，
@@ -110,16 +120,53 @@ function langExt(mysql: boolean, schema: Record<string, string[]>, databases: st
         EditorState.languageData.of(() => [{autocomplete: src}]),
     ]
 }
-export default function SqlEditor({value, onChange, mysql, running, onRun, schema, databases, currentDb}: Props) {
+const SqlEditor = forwardRef<SqlEditorHandle, Props>(function SqlEditor(
+    {value, onChange, mysql, running, onRun, onFavorite, onImport, schema, databases, currentDb},
+    ref,
+) {
     const hostRef = useRef<HTMLDivElement>(null)
     const viewRef = useRef<EditorView | undefined>(undefined)
     const langComp = useRef(new Compartment)
     const valueRef = useRef(value)
     const onRunRef = useRef(onRun)
     const onChangeRef = useRef(onChange)
+    const onFavoriteRef = useRef(onFavorite)
+    const onImportRef = useRef(onImport)
+    // 右键菜单位置与「有无选区」（决定收藏项可否点）
+    const [menuState, setMenuState] = useState<{x: number; y: number; hasSel: boolean} | null>(null)
     valueRef.current = value
     onRunRef.current = onRun
     onChangeRef.current = onChange
+    onFavoriteRef.current = onFavorite
+    onImportRef.current = onImport
+
+    // 受控 Dropdown + trigger=[] 不注册外部点击监听（与对象树右键菜单同一问题），
+    // 点菜单外自己关
+    useEffect(() => {
+        if (menuState === null) return
+        const onDown = (e: globalThis.MouseEvent) => {
+            const t = e.target as HTMLElement | null
+            if (t && t.closest('.ant-dropdown')) return
+            setMenuState(null)
+        }
+        document.addEventListener('mousedown', onDown)
+        return () => document.removeEventListener('mousedown', onDown)
+    }, [menuState])
+
+    useImperativeHandle(ref, () => ({
+        insertSql(text: string) {
+            const v = viewRef.current
+            if (!v) return
+            const sel = v.state.selection.main
+            if (!sel.empty) {
+                v.dispatch({changes: {from: sel.from, to: sel.to, insert: text}})
+                return
+            }
+            const doc = v.state.doc
+            const sep = doc.length > 0 && !doc.toString().endsWith('\n') ? '\n' : ''
+            v.dispatch({changes: {from: doc.length, to: doc.length, insert: sep + text}})
+        },
+    }), [])
 
     function selectedOrAll(v: EditorView): string {
         const sel = v.state.selection.main
@@ -148,6 +195,15 @@ export default function SqlEditor({value, onChange, mysql, running, onRun, schem
                         if (u.docChanged && u.state.doc.toString() !== valueRef.current) {
                             onChangeRef.current(u.state.doc.toString())
                         }
+                    }),
+                    // 右键弹自定义菜单（收藏选中语句 / 导入收藏 SQL），拦掉浏览器默认菜单
+                    EditorView.domEventHandlers({
+                        contextmenu(ev, view) {
+                            ev.preventDefault()
+                            const m = ev as MouseEvent
+                            const sel = view.state.selection.main
+                            setMenuState({x: m.clientX, y: m.clientY, hasSel: !sel.empty})
+                        },
                     }),
                     // 现代化外观：编辑器本体（光标/选区/活动行/槽道）+ 补全弹层（圆角卡片、
                     // 选中行、圆角彩色字母图标）+ 搜索面板。颜色全部引用 style.css 的设计令牌
@@ -257,6 +313,36 @@ export default function SqlEditor({value, onChange, mysql, running, onRun, schem
                 </Button>
             </div>
             <div ref={hostRef} style={{flex: 1, minHeight: 0}}/>
+            <Dropdown
+                open={menuState !== null}
+                trigger={[]}
+                menu={{
+                    items: [
+                        {key: 'fav', label: '收藏选中语句', disabled: menuState === null || !menuState.hasSel},
+                        {key: 'import', label: '导入收藏 SQL'},
+                    ],
+                    onClick: ({key}) => {
+                        if (key === 'fav') {
+                            const v = viewRef.current
+                            const sel = v?.state.selection.main
+                            if (v && sel && !sel.empty) onFavoriteRef.current?.(v.state.sliceDoc(sel.from, sel.to))
+                        } else if (key === 'import') {
+                            onImportRef.current?.()
+                        }
+                        setMenuState(null)
+                    },
+                }}
+                overlayStyle={menuState
+                    ? {position: 'fixed', left: menuState.x, top: menuState.y, zIndex: 1000}
+                    : undefined}
+                onOpenChange={open => {
+                    if (!open) setMenuState(null)
+                }}
+            >
+                <div/>
+            </Dropdown>
         </div>
     )
-}
+})
+
+export default SqlEditor
