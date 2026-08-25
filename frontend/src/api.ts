@@ -56,7 +56,7 @@ export const SqlFav = sqlfav.Fav
 export type SqlFav = sqlfav.Fav
 export type SqlRefs = sqlfav.Refs
 export {datasource, meta, ddl, ai, sqlfav}
-export {EventsOn, WindowMinimise, WindowToggleMaximise, Quit, WindowIsMaximised} from '../wailsjs/runtime'
+export {EventsOn, WindowMinimise, WindowToggleMaximise, Quit, WindowIsMaximised, BrowserOpenURL} from '../wailsjs/runtime'
 
 // wails 桥接把 Go 错误拒绝为 Error 对象或字符串，统一取纯文本，避免「Error:」前缀
 export function errMsg(e: unknown): string {
