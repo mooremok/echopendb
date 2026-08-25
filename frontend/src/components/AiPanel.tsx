@@ -240,15 +240,9 @@ export default function AiPanel({target, onRunSQL, onOpenSettings}: {
             onOk: () => onRunSQL?.(sql),
         })
     }
-    // 面板上直接切换供应商/模型：立即落盘（Key 传空沿用已保存的），下次启动自动带出
+    // 面板上直接切换供应商/模型：立即落盘（Key 传空沿用已保存的），下次启动自动带出。
+    // 下拉只列已配好 Key 和模型的供应商；配没配齐由后端 UseProvider 兜底校验
     async function switchProvider(id: string) {
-        const p = cfg?.providers.find(x => x.id === id)
-        if (!p) return
-        if (!p.hasKey || !p.model) {
-            message.warning(`「${p.name}」还没配好 Key 或模型，先在 AI 设置里完成配置`)
-            onOpenSettings()
-            return
-        }
         try {
             await api.useAiProvider(id)
             refresh()
@@ -343,7 +337,8 @@ export default function AiPanel({target, onRunSQL, onOpenSettings}: {
                             variant="borderless"
                             style={{width: 96}}
                             value={cfg?.active}
-                            options={(cfg?.providers ?? []).map(p => ({value: p.id, label: p.name}))}
+                            options={(cfg?.providers ?? []).filter(p => p.hasKey && p.model)
+                                .map(p => ({value: p.id, label: p.name}))}
                             disabled={!hasKey}
                             onChange={p => void switchProvider(p)}
                         />
