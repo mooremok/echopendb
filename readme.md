@@ -2,7 +2,7 @@
 
 **开源跨平台数据库管理工具 —— MySQL / SQLite，内置 AI 助手。**
 
-EchoPenDB 是一个轻量级桌面 GUI 数据库客户端：左侧对象树浏览库表，中间 SQL 工作台与表数据编辑，右侧 AI 助手把表结构作为上下文、用自然语言直接生成和执行 SQL。使用系统自带 WebView 渲染（不打包浏览器内核），Windows 产物为约 10MB 的单个 exe。
+EchoPenDB 是一个轻量级桌面 GUI 数据库客户端：左侧对象树浏览库表，中间 SQL 工作台与表数据编辑，右侧 AI 助手把表结构作为上下文、用自然语言直接生成和执行 SQL。使用系统自带 WebView 渲染（不打包浏览器内核），Windows 产物为约 17MB 的单个 exe。
 
 ![Wails](https://img.shields.io/badge/Wails-v2.15-00b4d6) ![Go](https://img.shields.io/badge/Go-1.25-43853d) ![React](https://img.shields.io/badge/React-19-149eca) ![Ant_Design](https://img.shields.io/badge/Ant_Design-6-1677ff) ![SQLite](https://img.shields.io/badge/SQLite-纯Go驱动免CGO-044a64)
 
@@ -86,7 +86,7 @@ git clone <本仓库地址>
 cd echopendb
 wails doctor   # 检查环境
 wails dev      # 开发模式（前端热更新）
-wails build    # 出产物：build/bin/echopendb.exe（Windows 单文件，约 10MB）
+wails build    # 出产物：build/bin/echopendb.exe（Windows 单文件，约 17MB）
 ```
 
 ### 首次使用
