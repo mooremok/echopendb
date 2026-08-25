@@ -8,3 +8,6 @@ echopendb-res.syso
 
 # 测试库凭据（本地不入库）
 docs/dev-test-db.local.md
+
+# 内部文档与设计稿（本地隔离，不上传）
+docs/

@@ -1,4 +1,4 @@
-<h1><img src="docs/logo.png" width="30" align="middle" alt="EchoPenDB"/> EchoPenDB</h1>
+<h1><img src="logo.png" width="30" align="middle" alt="EchoPenDB"/> EchoPenDB</h1>
 
 **开源跨平台数据库管理工具 —— MySQL / SQLite，内置 AI 助手。**
 
@@ -6,7 +6,7 @@
 
 EchoPenDB 是一个轻量级桌面 GUI 数据库客户端：左侧对象树浏览库表，中间 SQL 工作台与表数据编辑，右侧 AI 助手把表结构作为上下文、用自然语言直接生成和执行 SQL。使用系统自带 WebView 渲染（不打包浏览器内核），Windows 产物为约 17MB 的单个 exe。
 
-[![version](https://img.shields.io/badge/version-0.1-8957e5)](https://github.com/mooremok/echopendb) ![Wails](https://img.shields.io/badge/Wails-v2.15-00b4d6) ![Go](https://img.shields.io/badge/Go-1.25-43853d) ![React](https://img.shields.io/badge/React-19-149eca) ![Ant_Design](https://img.shields.io/badge/Ant_Design-6-1677ff) ![SQLite](https://img.shields.io/badge/SQLite-纯Go驱动免CGO-044a64)
+[![version](https://img.shields.io/badge/version-0.1-8957e5)](https://github.com/mooremok/echopendb) ![Wails](https://img.shields.io/badge/Wails-v2.15-00b4d6) ![Go](https://img.shields.io/badge/Go-1.25-43853d) ![React](https://img.shields.io/badge/React-19-149eca) ![Ant_Design](https://img.shields.io/badge/Ant_Design-6-1677ff) ![SQLite](https://img.shields.io/badge/SQLite-纯Go驱动免CGO-044a64) [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 <!-- TODO: 补一张主界面截图（三栏布局全貌）放这里 -->
 
@@ -140,7 +140,7 @@ echopendb/
 │   └── src/
 │       ├── App.tsx           # 三栏主布局
 │       └── components/       # 对象树、工作台、AI 面板、表设计器等
-└── docs/                     # 设计文档与功能清单
+└── LICENSE                   # MIT
 ```
 
 ## 开发
@@ -149,9 +149,6 @@ echopendb/
 go test ./...                    # 后端测试（存储迁移、DDL 生成、引用解析等）
 cd frontend && npx tsc --noEmit  # 前端类型检查
 ```
-
-- 功能全景与优先级规划见 `docs/feature-list.html`（浏览器打开）
-- 开发用测试数据库信息见 `docs/dev-test-db.md`（不入库的凭据走环境变量）
 
 ## Roadmap
 
@@ -164,4 +161,4 @@ cd frontend && npx tsc --noEmit  # 前端类型检查
 
 ## 许可证
 
-待定（计划 MIT 或 Apache-2.0，见 `docs/feature-list.html` M6）。确定前请谨慎二次分发。
+[MIT](LICENSE) © 2026 mooremok
