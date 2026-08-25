@@ -1,8 +1,11 @@
-import {isValidElement, useEffect, useRef, useState} from 'react'
+import {forwardRef, isValidElement, useEffect, useImperativeHandle, useRef, useState} from 'react'
 import type {ReactNode} from 'react'
-import {Alert, App as AntApp, Button, Dropdown, Empty, Input, Select, Spin, Tooltip, Typography} from 'antd'
+import {Alert, App as AntApp, Button, Dropdown, Empty, Input, Select, Spin, Tag, Tooltip, Typography} from 'antd'
 import type {MenuProps} from 'antd'
-import {ClearOutlined, ArrowUpOutlined, RightOutlined, DownOutlined, PlusOutlined, DeleteOutlined} from '@ant-design/icons'
+import {
+    ClearOutlined, ArrowUpOutlined, RightOutlined, DownOutlined, PlusOutlined, DeleteOutlined,
+    DatabaseOutlined, TableOutlined, EyeOutlined,
+} from '@ant-design/icons'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {api, errMsg, ai, EventsOn, AiConfig, AiSkill} from '../api'
@@ -24,14 +27,29 @@ interface ChatMsg {
     error?: string
 }
 
-// 前端内存中的一个会话：msgs 含仅前端字段（id/error，落盘时过滤），表上下文按会话独立；
+// 一条对话上下文引用：table=null 为整库（注入表清单摘要），否则单表（注入完整 DDL）。
+// 可跨数据源跨库，dsId/dbName 随行；mysql 供系统提示的方言说明
+export interface CtxRef {
+    dsId: string
+    dbName: string
+    table: string | null
+    view: boolean
+    mysql: boolean
+}
+
+// 前端内存中的一个会话：msgs 含仅前端字段（id/error，落盘时过滤），上下文 chip 按会话独立；
 // updatedAt 是后端读出的 ISO 字符串，只用于显示与排序，回传时省略（wails 桥 time.Time 规则）
 interface ChatSession {
     id: string
     title: string
     updatedAt: string
     msgs: ChatMsg[]
-    selected: string[]
+    contexts: CtxRef[]
+}
+
+// 供外部（对象树右键「添加到对话」）往当前会话加上下文
+export interface AiPanelHandle {
+    addContext: (ref: CtxRef) => void
 }
 
 // Go 侧 ai:chunk 事件的负载
@@ -43,10 +61,8 @@ interface AiChunk {
     error?: string
 }
 
-export default function AiPanel({target, onRunSQL}: {
-    target: AiTarget | null
-    onRunSQL?: (sql: string) => void
-}) {
+const AiPanel = forwardRef<AiPanelHandle, {target: AiTarget | null, onRunSQL?: (sql: string) => void}>(
+    function AiPanel({target, onRunSQL}, ref) {
     const {message, modal} = AntApp.useApp()
     const [cfg, setCfg] = useState<AiConfig | null>(null)
     const [skills, setSkills] = useState<AiSkill[]>([])
@@ -87,7 +103,11 @@ export default function AiPanel({target, onRunSQL}: {
                     id: crypto.randomUUID(), role: m.role as ChatMsg['role'],
                     content: m.content, reasoning: m.reasoning,
                 })),
-                selected: [...s.tables],
+                // 后端 Table/View 为 omitempty，库级引用读回是空串/缺省，收窄回 null/false
+                contexts: s.contexts.map(c => ({
+                    dsId: c.dsId, dbName: c.dbName, table: c.table ? c.table : null,
+                    view: c.view ?? false, mysql: c.mysql,
+                })),
             }))
             setSessions(list)
             const savedOk = st.activeId !== '' && list.some(s => s.id === st.activeId)
@@ -106,7 +126,9 @@ export default function AiPanel({target, onRunSQL}: {
                 id: s.id, title: s.title,
                 messages: s.msgs.filter(m => m.content !== '' || m.reasoning !== undefined)
                     .map(m => ({role: m.role, content: m.content, reasoning: m.reasoning})),
-                tables: s.selected,
+                contexts: s.contexts.map(c => ({
+                    dsId: c.dsId, dbName: c.dbName, table: c.table ?? '', view: c.view, mysql: c.mysql,
+                })),
             })),
             activeId: keep.some(s => s.id === activeId) ? (activeId ?? '') : '',
         })).catch(e => message.error(errMsg(e)))
@@ -131,8 +153,7 @@ export default function AiPanel({target, onRunSQL}: {
         })
     }, [])
 
-    // 表候选跟随数据源/库；切走后当前会话选中项里不在新库的自动清掉（切会话也会重跑，
-    // 顺带把老会话里失效的表清掉；其余会话靠发送时 DDL 取不到即跳过兜底）
+    // 表候选跟随数据源/库（chip 行「+」下拉用，只能加当前库的表；跨库表走对象树右键）
     useEffect(() => {
         if (!target) return
         let alive = true
@@ -142,24 +163,13 @@ export default function AiPanel({target, onRunSQL}: {
                 value: t.name,
                 label: t.name + (t.type === 'view' ? '（视图）' : ''),
             })))
-            setSessions(prev => prev.map(s => s.id !== activeId ? s
-                : {...s, selected: s.selected.filter(n => ts.some(t => t.name === n))}))
         }).catch(() => {
             if (alive) setTableOpts([])
         })
         return () => {
             alive = false
         }
-    }, [target?.dsId, target?.dbName, activeId])
-
-    // 当前活跃的表自动加入会话上下文（已在选择里则不动，保留用户手选的其他表）
-    useEffect(() => {
-        if (!target?.tableName || !activeId) return
-        setSessions(prev => prev.map(s => s.id !== activeId ? s : ({
-            ...s,
-            selected: s.selected.includes(target.tableName!) ? s.selected : [target.tableName!, ...s.selected],
-        })))
-    }, [target?.tableName, activeId])
+    }, [target?.dsId, target?.dbName])
 
     // 新内容贴底
     useEffect(() => {
@@ -174,21 +184,19 @@ export default function AiPanel({target, onRunSQL}: {
             message.warning('先在系统设置 → AI 设置里配置 API Key 和模型')
             return
         }
-        // 没有活跃会话（全新安装 / 删光后直接发）就地新建，当前浏览的表直接作上下文
+        // 没有活跃会话（全新安装 / 删光后直接发）就地新建
         let sid = activeId ?? ''
-        let selTables: string[]
         let priorMsgs: ChatMsg[]
+        let ctxs: CtxRef[]
         const exist = sid !== '' ? sessions.find(s => s.id === sid) : undefined
         if (exist) {
-            selTables = exist.selected
             priorMsgs = exist.msgs
+            ctxs = exist.contexts
         } else {
             sid = crypto.randomUUID()
-            selTables = target?.tableName ? [target.tableName] : []
             priorMsgs = []
-            setSessions(prev => [...prev, {
-                id: sid, title: '', updatedAt: '', msgs: [], selected: selTables,
-            }])
+            ctxs = []
+            setSessions(prev => [...prev, {id: sid, title: '', updatedAt: '', msgs: [], contexts: []}])
             setActiveId(sid)
         }
         const aid = crypto.randomUUID()
@@ -202,26 +210,50 @@ export default function AiPanel({target, onRunSQL}: {
         }))
         setInput('')
 
-        // 系统提示：角色 + 方言 + 选中表的 DDL + 技能
+        // 系统提示：角色 + 方言（上下文与当前页签的类型并集）+ 库清单/表 DDL + 技能
+        const dialects = new Set(ctxs.map(c => c.mysql))
+        if (target) dialects.add(target.mysql)
+        const dialectLine = dialects.size > 1
+            ? '用户正在同时管理 MySQL 与 SQLite 数据库，写 SQL 时必须区分两者方言。'
+            : dialects.has(true)
+                ? '用户正在管理 MySQL 数据库，写 SQL 必须符合该方言。'
+                : dialects.has(false)
+                    ? '用户正在管理 SQLite 数据库，写 SQL 必须符合该方言。'
+                    : ''
         const parts: string[] = [
             '你是 EchoPenDB（数据库管理工具）内置的 AI 助手。',
-            target ? `用户正在管理 ${target.mysql ? 'MySQL' : 'SQLite'} 数据库，写 SQL 必须符合该方言。` : '',
+            dialectLine,
             '用简体中文回答，输出 Markdown；SQL 语句放在 ```sql 代码块里。',
         ]
-        if (target && selTables.length > 0) {
+        // 库级 chip：表清单摘要（名称+注释），发送时现拉——缓存会因表结构变更陈旧
+        const summaries: string[] = []
+        for (const c of ctxs.filter(x => x.table === null)) {
+            try {
+                const ts = await api.listTables(c.dsId, c.dbName)
+                if (ts.length === 0) continue
+                const lines = ts.map(t => `- ${t.name}${t.comment ? `（${t.comment}）` : ''}${t.type === 'view' ? ' [视图]' : ''}`)
+                summaries.push(`## 数据库 ${c.dbName}（${c.mysql ? 'MySQL' : 'SQLite'}）表清单\n` + lines.join('\n'))
+            } catch {
+                // 单库清单拿不到就跳过，不阻塞对话
+            }
+        }
+        if (summaries.length) parts.push(summaries.join('\n\n'))
+        // 表级 chip：完整 DDL（SHOW CREATE TABLE 含注释/索引/外键），按引用自带的库取
+        const tableRefs = ctxs.filter(x => x.table !== null)
+        if (tableRefs.length > 0) {
             const ddls: string[] = []
-            for (const t of selTables) {
-                const key = `${target.dsId}/${target.dbName}/${t}`
+            for (const c of tableRefs) {
+                const key = `${c.dsId}/${c.dbName}/${c.table}`
                 let d = ddlCache.current.get(key)
                 if (d === undefined) {
                     try {
-                        d = await api.getTableDDL(target.dsId, target.dbName, t)
+                        d = await api.getTableDDL(c.dsId, c.dbName, c.table!)
                         ddlCache.current.set(key, d)
                     } catch {
                         d = '' // 单表 DDL 拿不到就跳过，不阻塞对话
                     }
                 }
-                if (d) ddls.push(`-- 表 ${target.dbName}.${t}\n${d}`)
+                if (d) ddls.push(`-- 表 ${c.dbName}.${c.table}\n${d}`)
             }
             if (ddls.length) parts.push('## 参考表结构（用户选中）\n```sql\n' + ddls.join('\n\n') + '\n```')
         }
@@ -267,10 +299,52 @@ export default function AiPanel({target, onRunSQL}: {
     }
 
     function newSession() {
-        const s: ChatSession = {id: crypto.randomUUID(), title: '', updatedAt: '', msgs: [], selected: []}
+        const s: ChatSession = {id: crypto.randomUUID(), title: '', updatedAt: '', msgs: [], contexts: []}
         setSessions(prev => [...prev, s])
         setActiveId(s.id)
     }
+
+    // 往当前会话追加上下文引用（无活跃会话则先建一个）；同引用已存在的跳过，
+    // 返回实际新增的引用——重复时返回空数组由调用方提示
+    function appendContexts(refs: CtxRef[]): CtxRef[] {
+        if (refs.length === 0) return []
+        const sid = activeId !== null && sessions.some(s => s.id === activeId) ? activeId : crypto.randomUUID()
+        const cur = sessions.find(s => s.id === sid)
+        const existed = new Set((cur?.contexts ?? []).map(ctxKey))
+        const add = refs.filter(c => !existed.has(ctxKey(c)))
+        if (add.length === 0) return []
+        if (cur) {
+            setSessions(prev => prev.map(s => s.id !== sid ? s : {...s, contexts: [...s.contexts, ...add]}))
+        } else {
+            setSessions(prev => [...prev, {id: sid, title: '', updatedAt: '', msgs: [], contexts: add}])
+            setActiveId(sid)
+        }
+        return add
+    }
+
+    function removeContext(c: CtxRef) {
+        updateCur(s => ({...s, contexts: s.contexts.filter(x => ctxKey(x) !== ctxKey(c))}))
+    }
+
+    // 对象树右键「添加到对话」的入口（App 经 ref 转发）
+    function addContext(c: CtxRef) {
+        const add = appendContexts([c])
+        if (add.length > 0) message.success(`已加入对话上下文：${ctxLabel(c)}`)
+        else message.info('该上下文已在对话中')
+    }
+
+    // chip 行「+」下拉：批量加当前库的表（chip 出现即反馈，不另弹提示）
+    function addTablesFromPicker(names: string[]) {
+        if (!target || names.length === 0) return
+        appendContexts(names.map(n => ({
+            dsId: target.dsId, dbName: target.dbName, table: n,
+            view: (tableOpts.find(o => o.value === n)?.label ?? '').endsWith('（视图）'),
+            mysql: target.mysql,
+        })))
+    }
+
+    // 不带依赖数组：每次渲染重绑，addContext 读到的 sessions/activeId 才是最新值
+    useImperativeHandle(ref, () => ({addContext}))
 
     // 删除会话：删的是流式中的会话先停流；删的是当前会话则回到剩余里最近活跃的
     function delSession(s: ChatSession) {
@@ -398,24 +472,34 @@ export default function AiPanel({target, onRunSQL}: {
                     <Button size="small" type="text" icon={<PlusOutlined/>} onClick={newSession}/>
                 </Tooltip>
             </div>
-            <div style={{padding: '0 12px 8px'}}>
-                <Select
-                    mode="multiple"
-                    showSearch
-                    style={{width: '100%'}}
-                    placeholder={target ? '选择表，DDL 将自动注入' : '暂无数据源'}
-                    value={curSession?.selected ?? []}
-                    onChange={v => updateCur(s => ({...s, selected: v}))}
-                    options={tableOpts}
-                    optionFilterProp="label"
-                    maxTagCount="responsive"
-                    disabled={!target}
-                />
-                {target && (
+            {/* 上下文 chip 行：库 chip = 表清单摘要，表 chip = 完整 DDL；「+」只能加当前库的表，跨库走对象树右键 */}
+            <div style={{padding: '0 12px 8px', display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center'}}>
+                {(curSession?.contexts ?? []).map(c => (
+                    <Tag key={ctxKey(c)} closable className="ai-ctx-chip"
+                         onClose={() => removeContext(c)}
+                         icon={c.table === null ? <DatabaseOutlined/> : c.view ? <EyeOutlined/> : <TableOutlined/>}>
+                        {ctxLabel(c)}
+                    </Tag>
+                ))}
+                {(curSession?.contexts.length ?? 0) === 0 && (
                     <Typography.Text type="secondary" style={{fontSize: 12}}>
-                        上下文：{target.dbName || '（未选库）'} · {target.mysql ? 'MySQL' : 'SQLite'}
+                        右键对象树的库/表可加入对话上下文
                     </Typography.Text>
                 )}
+                <Select
+                    size="small"
+                    variant="borderless"
+                    showSearch
+                    mode="multiple"
+                    placeholder="+ 加表"
+                    style={{minWidth: 84}}
+                    value={[]}
+                    options={tableOpts.filter(o => !(curSession?.contexts ?? [])
+                        .some(x => x.dsId === target?.dsId && x.dbName === target?.dbName && x.table === o.value))}
+                    optionFilterProp="label"
+                    disabled={!target}
+                    onChange={names => addTablesFromPicker(names as string[])}
+                />
             </div>
             <div ref={listRef} style={{flex: 1, overflowY: 'auto', padding: '0 12px', minHeight: 0}}>
                 {!curSession || curSession.msgs.length === 0 ? (
@@ -490,11 +574,24 @@ export default function AiPanel({target, onRunSQL}: {
             </div>
         </div>
     )
-}
+    }
+)
+
+export default AiPanel
 
 // updatedAt 最新的会话（删除当前会话后回退、启动兜底都用它）
 function latestSession(list: ChatSession[]): ChatSession {
     return [...list].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0]
+}
+
+// 上下文引用的去重键（table null 与空串归一）
+function ctxKey(c: CtxRef): string {
+    return `${c.dsId}/${c.dbName}/${c.table ?? ''}`
+}
+
+// chip 文案：库级显示库名，表级显示 库.表（跨库可辨识）
+function ctxLabel(c: CtxRef): string {
+    return c.table === null ? c.dbName : `${c.dbName}.${c.table}`
 }
 
 // 会话标题展示：优先落盘标题；内存里还没落盘的会话按后端同一规则（首条用户消息

@@ -95,14 +95,24 @@ type ChatMessage struct {
 	Reasoning string `json:"reasoning,omitempty"`
 }
 
-// ChatSession 一个会话：消息 + 该会话独立选中的表上下文。
+// CtxRef AI 对话上下文的一条引用：Table 空 = 整库（注入表清单摘要），否则单表（注入完整 DDL）。
+// 库/表可跨数据源跨库，dsId/dbName 必须随行；MySQL 标记随行供方言说明
+type CtxRef struct {
+	DsID   string `json:"dsId"`
+	DbName string `json:"dbName"`
+	Table  string `json:"table,omitempty"`
+	View   bool   `json:"view,omitempty"`
+	MySQL  bool   `json:"mysql"`
+}
+
+// ChatSession 一个会话：消息 + 该会话独立选中的上下文（库/表引用）。
 // UpdatedAt 只由后端维护（新会话填当前时间，已存在会话沿用原值），前端不传
 type ChatSession struct {
 	ID        string        `json:"id"`
 	Title     string        `json:"title"`
 	UpdatedAt time.Time     `json:"updatedAt"`
 	Messages  []ChatMessage `json:"messages"`
-	Tables    []string      `json:"tables"`
+	Contexts  []CtxRef      `json:"contexts"`
 }
 
 // ChatState 聊天面板状态：全部会话 + 活跃会话 id，重启后恢复
@@ -112,13 +122,12 @@ type ChatState struct {
 }
 
 // chatFile chat.json 落盘形态。v1 是单一消息流，v2 起多会话；
-// v1 字段仅用于读旧文件迁移（写 v2 时恒为空，omitempty 不写出）
+// v1 的 messages 仅用于读旧文件迁移（写 v2 时恒为空，omitempty 不写出）
 type chatFile struct {
 	Version  int           `json:"version"`
 	Sessions []ChatSession `json:"sessions"`
 	ActiveID string        `json:"activeId"`
 	Messages []ChatMessage `json:"messages,omitempty"`
-	Tables   []string      `json:"tables,omitempty"`
 }
 
 func NewStore(dir string) (*Store, error) {
@@ -474,8 +483,8 @@ func (s *Store) readChatLocked(path string) (chatFile, error) {
 		if f.Sessions[i].Messages == nil {
 			f.Sessions[i].Messages = []ChatMessage{}
 		}
-		if f.Sessions[i].Tables == nil {
-			f.Sessions[i].Tables = []string{}
+		if f.Sessions[i].Contexts == nil {
+			f.Sessions[i].Contexts = []CtxRef{}
 		}
 	}
 	return f, nil
@@ -497,16 +506,12 @@ func (s *Store) ChatState() (ChatState, error) {
 		if fi, err := os.Stat(path); err == nil {
 			mod = fi.ModTime()
 		}
-		tables := f.Tables
-		if tables == nil {
-			tables = []string{}
-		}
+		// v1 的表选择是裸表名（无 ds/db 信息），无法升级成 CtxRef，直接丢弃；消息无损
 		f.Sessions = []ChatSession{{
 			ID:        uuid.NewString(),
 			Title:     deriveTitle(f.Messages),
 			UpdatedAt: mod,
 			Messages:  f.Messages,
-			Tables:    tables,
 		}}
 		if err := writeJSON(path, chatFile{Version: 2, Sessions: f.Sessions}); err != nil {
 			return ChatState{}, err
@@ -530,6 +535,11 @@ func (s *Store) SaveChatState(st ChatState) error {
 		for _, m := range ss.Messages {
 			if m.Role != "user" && m.Role != "assistant" {
 				return fmt.Errorf("消息 role 非法: %q", m.Role)
+			}
+		}
+		for _, c := range ss.Contexts {
+			if c.DsID == "" || c.DbName == "" {
+				return fmt.Errorf("上下文引用缺少数据源或库: %+v", c)
 			}
 		}
 	}

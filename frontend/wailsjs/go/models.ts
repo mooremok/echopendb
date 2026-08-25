@@ -78,13 +78,33 @@ export namespace ai {
 	        this.reasoning = source["reasoning"];
 	    }
 	}
+	export class CtxRef {
+	    dsId: string;
+	    dbName: string;
+	    table?: string;
+	    view?: boolean;
+	    mysql: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new CtxRef(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.dsId = source["dsId"];
+	        this.dbName = source["dbName"];
+	        this.table = source["table"];
+	        this.view = source["view"];
+	        this.mysql = source["mysql"];
+	    }
+	}
 	export class ChatSession {
 	    id: string;
 	    title: string;
 	    // Go type: time
 	    updatedAt: any;
 	    messages: ChatMessage[];
-	    tables: string[];
+	    contexts: CtxRef[];
 	
 	    static createFrom(source: any = {}) {
 	        return new ChatSession(source);
@@ -96,7 +116,7 @@ export namespace ai {
 	        this.title = source["title"];
 	        this.updatedAt = this.convertValues(source["updatedAt"], null);
 	        this.messages = this.convertValues(source["messages"], ChatMessage);
-	        this.tables = source["tables"];
+	        this.contexts = this.convertValues(source["contexts"], CtxRef);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -149,6 +169,7 @@ export namespace ai {
 		    return a;
 		}
 	}
+	
 	export class Message {
 	    role: string;
 	    content: string;

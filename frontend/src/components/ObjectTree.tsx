@@ -4,9 +4,9 @@ import {App as AntApp, Button, Dropdown, Empty, Input, Tag, Tooltip, Tree} from 
 import type {DataNode, EventDataNode} from 'antd/es/tree'
 import type {MenuProps} from 'antd'
 import {
-    ClearOutlined, CodeOutlined, DatabaseOutlined, DeleteOutlined, EditOutlined, EyeOutlined,
-    FolderOpenOutlined, LoadingOutlined, PlusOutlined, ProfileOutlined, ReloadOutlined,
-    SearchOutlined, TableOutlined,
+    ClearOutlined, CodeOutlined, CommentOutlined, DatabaseOutlined, DeleteOutlined, EditOutlined,
+    EyeOutlined, FolderOpenOutlined, LoadingOutlined, PlusOutlined, ProfileOutlined,
+    ReloadOutlined, SearchOutlined, TableOutlined,
 } from '@ant-design/icons'
 import {api, ColumnInfo, DataSource, errMsg, TableInfo, writeClientLog} from '../api'
 import type {SQLKind} from '../sqlTemplates'
@@ -37,6 +37,15 @@ interface ObjNode extends DataNode {
     text: string
 }
 
+// 「添加到对话」的载荷：右键的库/表作为一个 AI 上下文引用（可跨数据源跨库）
+export interface ChatCtxTarget {
+    dsId: string
+    dbName: string
+    table: string | null // null = 整库
+    view: boolean
+    mysql: boolean
+}
+
 interface Props {
     items: DataSource[]
     onCreate: () => void
@@ -49,6 +58,7 @@ interface Props {
     onTruncateTable: (t: TableTarget) => void
     onDropTable: (t: TableTarget, isView: boolean) => void
     onCreateDbUser: (dsId: string) => void
+    onAddToChat: (t: ChatCtxTarget) => void
 }
 
 function dsNode(ds: DataSource, loading: boolean): ObjNode {
@@ -145,7 +155,7 @@ function attachChildren(n: ObjNode, childrenMap: Record<string, ObjNode[]>): Obj
 
 // memo：拖拽侧栏宽度变化会重渲染 App，树本身与宽度无关，跳过整棵树的重渲染
 const ObjectTree = memo(forwardRef<TreeHandle, Props>(function ObjectTree(
-    {items, onCreate, onEdit, onDelete, onGenSQL, onOpenTable, onCreateTable, onRenameTable, onTruncateTable, onDropTable, onCreateDbUser},
+    {items, onCreate, onEdit, onDelete, onGenSQL, onOpenTable, onCreateTable, onRenameTable, onTruncateTable, onDropTable, onCreateDbUser, onAddToChat},
     ref,
 ) {
     const {message, modal} = AntApp.useApp()
@@ -264,10 +274,12 @@ const ObjectTree = memo(forwardRef<TreeHandle, Props>(function ObjectTree(
             menu.push({key: 'delete', label: '删除连接', icon: <DeleteOutlined/>, danger: true})
         }
         if (n.meta.kind === 'db') {
+            menu.push({key: 'tochat', label: '添加到对话', icon: <CommentOutlined/>})
             menu.push({key: 'newtable', label: '新建表', icon: <PlusOutlined/>})
         }
         if (n.meta.kind === 'table' || n.meta.kind === 'view') {
             const isView = n.meta.kind === 'view'
+            menu.push({key: 'tochat', label: '添加到对话', icon: <CommentOutlined/>})
             menu.push({key: 'open', label: isView ? '打开视图' : '打开表', icon: <FolderOpenOutlined/>})
             if (!isView) {
                 menu.push({key: 'design', label: '设计表', icon: <ProfileOutlined/>})
@@ -331,6 +343,15 @@ const ObjectTree = memo(forwardRef<TreeHandle, Props>(function ObjectTree(
             case 'newtable':
                 if (m.kind === 'db') onCreateTable(m)
                 break
+            case 'tochat': {
+                const mysql = items.find(d => d.id === m.dsId)?.type === 'mysql'
+                if (m.kind === 'db') {
+                    onAddToChat({dsId: m.dsId, dbName: m.dbName, table: null, view: false, mysql})
+                } else if (m.kind === 'table' || m.kind === 'view') {
+                    onAddToChat({dsId: m.dsId, dbName: m.dbName, table: m.tableName, view: m.kind === 'view', mysql})
+                }
+                break
+            }
             case 'newdbuser':
                 if (m.kind === 'ds') onCreateDbUser(m.dsId)
                 break

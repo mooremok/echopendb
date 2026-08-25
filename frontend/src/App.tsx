@@ -8,7 +8,7 @@ import {useTheme} from './theme'
 import type {SQLKind} from './sqlTemplates'
 import {quoteIdent} from './sqlTemplates'
 import ObjectTree from './components/ObjectTree'
-import type {TableTarget, TreeHandle} from './components/ObjectTree'
+import type {ChatCtxTarget, TableTarget, TreeHandle} from './components/ObjectTree'
 import DataSourceModal from './components/DataSourceModal'
 import Workbench from './components/Workbench'
 import type {WorkbenchHandle} from './components/Workbench'
@@ -16,7 +16,7 @@ import TableDetail from './components/TableDetail'
 import TableDesigner from './components/TableDesigner'
 import DbUserForm from './components/DbUserForm'
 import AiPanel from './components/AiPanel'
-import type {AiTarget} from './components/AiPanel'
+import type {AiPanelHandle, AiTarget} from './components/AiPanel'
 import SettingsView from './components/SettingsView'
 
 const {Content} = Layout
@@ -186,6 +186,12 @@ export default function App() {
 
     const workbenchRef = useRef<WorkbenchHandle>(null)
     const treeRef = useRef<TreeHandle>(null)
+    const aiPanelRef = useRef<AiPanelHandle>(null)
+
+    // 对象树右键「添加到对话」→ 转给 AI 面板，加入当前会话的上下文 chip
+    const handleAddToChat = useCallback((t: ChatCtxTarget) => {
+        aiPanelRef.current?.addContext(t)
+    }, [])
 
     // 对象树右键「生成 SQL」→ 切到工作台页签、对齐目标下拉并填入模板
     const handleGenSQL = useCallback((t: TableTarget, kind: SQLKind) => {
@@ -387,6 +393,7 @@ export default function App() {
                             onTruncateTable={handleTruncateTable}
                             onDropTable={handleDropTable}
                             onCreateDbUser={setDbUserDs}
+                            onAddToChat={handleAddToChat}
                             ref={treeRef}
                         />
                     </div>
@@ -451,7 +458,7 @@ export default function App() {
                 width: aiWidth, flex: 'none', position: 'relative',
                 background: 'var(--bg-panel)', borderLeft: '1px solid var(--border)', overflow: 'hidden',
             }}>
-                <AiPanel target={aiTarget} onRunSQL={sql => {
+                <AiPanel ref={aiPanelRef} target={aiTarget} onRunSQL={sql => {
                     if (!aiTarget) return
                     // 结果落到 SQL 工作台：切过去并把执行目标对齐到 AI 用的目标
                     setActiveTab('sql')

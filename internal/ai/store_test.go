@@ -261,7 +261,10 @@ func TestChatStateRoundtrip(t *testing.T) {
 			{ID: "s1", Messages: []ChatMessage{
 				{Role: "user", Content: "这两张表怎么关联？"},
 				{Role: "assistant", Content: "用 order_id 关联。", Reasoning: "先看 DDL"},
-			}, Tables: []string{"orders", "order_items"}},
+			}, Contexts: []CtxRef{
+				{DsID: "ds1", DbName: "demo", Table: "orders", MySQL: true},
+				{DsID: "ds1", DbName: "demo"}, // 库级（Table 空）
+			}},
 			{ID: "s2", Title: "自定义标题", Messages: []ChatMessage{
 				{Role: "user", Content: "写个迁移 SQL"},
 			}},
@@ -279,8 +282,11 @@ func TestChatStateRoundtrip(t *testing.T) {
 		t.Fatalf("往返不一致，got %+v", got)
 	}
 	s1 := got.Sessions[0]
-	if len(s1.Messages) != 2 || s1.Messages[1] != want.Sessions[0].Messages[1] || len(s1.Tables) != 2 {
+	if len(s1.Messages) != 2 || s1.Messages[1] != want.Sessions[0].Messages[1] || len(s1.Contexts) != 2 {
 		t.Fatalf("会话内容往返不一致，got %+v", s1)
+	}
+	if s1.Contexts[1] != (CtxRef{DsID: "ds1", DbName: "demo"}) {
+		t.Fatalf("库级引用 Table 应为空且不带 view，got %+v", s1.Contexts[1])
 	}
 	if s1.Title != "这两张表怎么关联？" {
 		t.Fatalf("空标题应由后端按首条用户消息补，got %q", s1.Title)
@@ -306,7 +312,7 @@ func TestChatStateRoundtrip(t *testing.T) {
 		t.Fatalf("已存在会话应沿用原 updatedAt，got %v want %v", got.Sessions[0].UpdatedAt, firstUpdated)
 	}
 
-	// 非法 role / 空会话 id / 重复 id / 悬空 activeId 必须显式拒绝，且不落盘
+	// 非法 role / 空会话 id / 重复 id / 悬空 activeId / 缺 ds 的上下文必须显式拒绝，且不落盘
 	bad := ChatState{Sessions: []ChatSession{
 		{ID: "x", Messages: []ChatMessage{{Role: "system", Content: "x"}}},
 	}}
@@ -322,6 +328,11 @@ func TestChatStateRoundtrip(t *testing.T) {
 	if err := s.SaveChatState(ChatState{Sessions: want.Sessions, ActiveID: "nope"}); err == nil {
 		t.Fatal("activeId 指向不存在的会话应报错")
 	}
+	if err := s.SaveChatState(ChatState{Sessions: []ChatSession{
+		{ID: "y", Contexts: []CtxRef{{DbName: "demo", Table: "t"}}},
+	}}); err == nil {
+		t.Fatal("上下文引用缺数据源应报错")
+	}
 	got, err = s.ChatState()
 	if err != nil {
 		t.Fatal(err)
@@ -332,7 +343,8 @@ func TestChatStateRoundtrip(t *testing.T) {
 }
 
 // v1 旧文件（单一消息流）读入时自动包装成一个会话并落盘 v2；
-// 包装会话再次保存时 updatedAt 应沿用迁移时间而非重置为 now
+// 包装会话再次保存时 updatedAt 应沿用迁移时间而非重置为 now；
+// v1 的裸表名选择无 ds/db 信息，迁移时丢弃
 func TestChatStateV1Migration(t *testing.T) {
 	s := newTestStore(t)
 	path := filepath.Join(s.dir, "chat.json")
@@ -349,8 +361,8 @@ func TestChatStateV1Migration(t *testing.T) {
 		t.Fatalf("v1 应迁移成 1 个会话，got %+v", migrated)
 	}
 	ms := migrated.Sessions[0]
-	if ms.ID == "" || ms.Title != "帮我看看 orders 表" || len(ms.Tables) != 1 || ms.UpdatedAt.IsZero() {
-		t.Fatalf("迁移会话字段不完整，got %+v", ms)
+	if ms.ID == "" || ms.Title != "帮我看看 orders 表" || len(ms.Contexts) != 0 || ms.UpdatedAt.IsZero() {
+		t.Fatalf("迁移会话字段不完整（表选择应丢弃），got %+v", ms)
 	}
 	// 迁移必须立即落盘 v2（否则下次保存重新迁移生成不同 id，时间匹配不回）
 	b, err := os.ReadFile(path)

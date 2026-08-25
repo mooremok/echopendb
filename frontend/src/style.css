@@ -413,6 +413,9 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; }
 .ai-session-del:focus-visible { opacity: 1; }
 .ai-session-new { display: inline-flex; align-items: center; gap: 6px; }
 
+/* 上下文 chip：antd Tag 主题适配，图标与文字同色系、稍紧凑 */
+.ai-ctx-chip { display: inline-flex; align-items: center; gap: 4px; margin-inline-end: 0; }
+
 /* ---- 输入面：antd 输入框/数字框/日期时间选择器/下拉选择统一走输入令牌，禁用态换禁用面。
    InputNumber 与 DatePicker/TimePicker 的根类不是 .ant-input，不列进来就走容器底色，
    暗色下与模态窗/卡片同色隐形（单元格编辑窗里最明显） ---- */
