@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState} from 'react'
 import type {ReactNode} from 'react'
 import {Alert, App as AntApp, Button, Empty, Input, Select, Spin, Tooltip, Typography} from 'antd'
-import {ClearOutlined, ArrowUpOutlined, RobotOutlined, StopOutlined, SettingOutlined} from '@ant-design/icons'
+import {ClearOutlined, ArrowUpOutlined, RobotOutlined, RightOutlined, StopOutlined, SettingOutlined} from '@ant-design/icons'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {api, errMsg, ai, EventsOn, AiSettings, AiSkill} from '../api'
@@ -314,15 +314,94 @@ function MsgView({m, streaming}: {m: ChatMsg, streaming: boolean}) {
     }
     return (
         <div style={{margin: '8px 0'}}>
-            {m.reasoning && (
-                <details className="ai-reasoning">
-                    <summary>思考过程</summary>
-                    <div className="ai-reasoning-body">{m.reasoning}</div>
-                </details>
-            )}
+            {/* DeepSeek 先思考后正文：正文开始到达即视思考结束（菊花停、文案定格为思考过程） */}
+            {m.reasoning && <ReasoningBlock text={m.reasoning} active={streaming && m.content === ''}/>}
             {m.content !== '' && <Markdown text={m.content}/>}
             {streaming && m.content === '' && !m.reasoning && <Spin size="small" style={{margin: '4px 0'}}/>}
             {m.error && <Alert type="error" showIcon message={m.error} style={{marginTop: 4}}/>}
+        </div>
+    )
+}
+
+// 大脑图标（antd 图标库没有 brain，用 lucide 风格的线条 SVG，与现有图标语言一致）
+function BrainIcon() {
+    return (
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/>
+            <path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/>
+            <path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"/>
+        </svg>
+    )
+}
+
+// 走马灯行：句子优先（终止符收尾即成句），长句攒够 24 字也上屏——
+// 两种「攒够」机制并用，刷新节奏完全跟随流式响应速度
+function tickerLine(text: string): string {
+    const parts = text.split(/(?<=[。！？!?；;\n])/).map(s => s.trim()).filter(Boolean)
+    if (parts.length === 0) return ''
+    const last = parts[parts.length - 1]
+    if (/[。！？!?；;\n]/.test(last.slice(-1)) || last.length >= 24) return last
+    return parts.length > 1 ? parts[parts.length - 2] : ''
+}
+
+interface TickLine {
+    id: number
+    text: string
+}
+
+// 思考展示（仿 ZCode）：收起态 = caret + 大脑 + 标题（思考中…/思考过程）+ 单行滚动刷新的
+// 思考摘要 + 菊花；展开态 = 完整思考文本（思考中时随流式追加并贴底，即逐字打印）。
+// 推理结束：菊花消失、走马灯清空、标题换成「思考过程」。
+function ReasoningBlock({text, active}: {text: string, active: boolean}) {
+    const [open, setOpen] = useState(false)
+    const [ticks, setTicks] = useState<TickLine[]>([])
+    const tickSeq = useRef(0)
+    const bodyRef = useRef<HTMLDivElement>(null)
+    const line = active ? tickerLine(text) : ''
+
+    // 走马灯换行：保留上一条做退场动画，最多两条（新进旧出交叉，绝对定位零布局跳动）
+    useEffect(() => {
+        if (!active) {
+            setTicks([])
+            return
+        }
+        setTicks(prev => prev.length > 0 && prev[prev.length - 1].text === line
+            ? prev
+            : [...prev, {id: ++tickSeq.current, text: line}].filter(t => t.text !== '').slice(-2))
+    }, [line, active])
+
+    // 思考中展开时内容随流式贴底（内容区自带滚动）
+    useEffect(() => {
+        if (open && active) {
+            const el = bodyRef.current
+            if (el) el.scrollTop = el.scrollHeight
+        }
+    }, [text, open, active])
+
+    return (
+        <div className="rs-block">
+            <button type="button" className="rs-head" onClick={() => setOpen(o => !o)}>
+                <RightOutlined className={open ? 'rs-caret rs-caret-open' : 'rs-caret'}/>
+                <span className="rs-brain"><BrainIcon/></span>
+                <span className="rs-label">{active ? '思考中…' : '思考过程'}</span>
+            </button>
+            {!open && active && (
+                <>
+                    <div className="rs-ticker">
+                        {ticks.map((t, i) => (
+                            <div key={t.id}
+                                 className={i === ticks.length - 1 ? 'rs-line rs-line-in' : 'rs-line rs-line-out'}>
+                                {t.text}
+                            </div>
+                        ))}
+                    </div>
+                    <Spin size="small" className="rs-spin"/>
+                </>
+            )}
+            {open && (
+                <div ref={bodyRef} className="rs-body">{text}</div>
+            )}
         </div>
     )
 }

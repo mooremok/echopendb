@@ -123,7 +123,7 @@ html.theming, html.theming * {
    弹窗、AI 回答这些需要复制的区域单独放开 */
 html { user-select: none; }
 input, textarea, pre, code, [contenteditable],
-.cm-editor, .ai-md, .ant-table, .ant-alert, .ant-modal {
+.cm-editor, .ai-md, .rs-body, .ant-table, .ant-alert, .ant-modal {
   user-select: text;
 }
 
@@ -386,9 +386,64 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; }
 }
 .ai-pre:hover .ai-copy { opacity: 1; }
 .ai-copy:hover { color: var(--text-1); }
-.ai-reasoning { border: 1px dashed var(--border); border-radius: var(--r-sm); padding: 4px 10px; margin: 6px 0; }
-.ai-reasoning summary { cursor: pointer; color: var(--text-2); font-size: 12px; user-select: none; }
-.ai-reasoning-body { color: var(--text-2); font-size: 12px; white-space: pre-wrap; margin: 6px 0 2px; }
+
+/* ---- AI 思考展示（仿 ZCode）：caret + 大脑 + 标题，收起时走马灯行 + 菊花 ---- */
+.rs-block { margin: 4px 0; }
+.rs-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 8px 0 4px;
+  margin-left: -4px;
+  border: none;
+  background: transparent;
+  border-radius: var(--r-sm);
+  color: var(--text-3);
+  font: 12px var(--font-ui);
+  cursor: pointer;
+  user-select: none;
+  transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
+}
+.rs-head:hover { background: var(--bg-hover); color: var(--text-2); }
+.rs-head:active { transform: scale(.98); }
+.rs-caret { font-size: 10px; transition: transform var(--dur-2) var(--ease-out); }
+.rs-caret-open { transform: rotate(90deg); }
+.rs-brain { display: inline-flex; }
+/* 走马灯：新行从下方推入、旧行向上推出淡出；绝对定位于定高容器，零布局跳动 */
+.rs-ticker {
+  position: relative;
+  height: 18px;
+  margin: 0 0 2px 6px;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.rs-line {
+  position: absolute;
+  inset: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@keyframes rs-line-in { from { opacity: 0; transform: translateY(10px); } }
+@keyframes rs-line-out { to { opacity: 0; transform: translateY(-10px); } }
+.rs-line-in { animation: rs-line-in var(--dur-3) var(--ease-out); }
+.rs-line-out { animation: rs-line-out var(--dur-2) var(--ease-in) forwards; }
+.rs-spin { margin: 0 0 2px 6px; }
+/* 展开的完整思考内容：左侧细线引导 + 限高滚动；思考中时随流式追加自动贴底 */
+.rs-body {
+  margin: 2px 0 4px 6px;
+  max-height: 240px;
+  overflow-y: auto;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+  border-left: 2px solid var(--border);
+  padding-left: 10px;
+}
 
 /* ===== CodeMirror：语法高亮 + 表面色保险 ===== */
 /* 语法色：SqlEditor 注册了 classHighlighter（只挂 tok-* 类不上色），颜色在此随主题切换。
