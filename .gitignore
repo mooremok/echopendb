@@ -5,3 +5,6 @@ frontend/dist
 # ZCode 会话内部文件
 .zcode/
 echopendb-res.syso
+
+# 测试库凭据（本地不入库）
+docs/dev-test-db.local.md

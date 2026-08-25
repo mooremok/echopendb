@@ -4,19 +4,9 @@
 
 ## 连接信息
 
-| 项 | 值 |
-| --- | --- |
-| 主机 | cloud-dabase.echopen.cn |
-| 端口 | 20498 |
-| 用户名 | echopen_test |
-| 密码 | <redacted> |
-| 数据库 | echopen_test_db |
+**凭据不写在本文档**（开源仓库不落任何明文凭据）：连接信息见本地文件 `docs/dev-test-db.local.md`（在 `.gitignore` 中，不入库）。`git clone` 后首次使用，从团队渠道获取连接信息写入该文件即可。
 
-DSN（go-sql-driver/mysql 格式）：
-
-```
-echopen_test:<redacted>@tcp(cloud-dabase.echopen.cn:20498)/echopen_test_db
-```
+远程 MySQL 集成测试（`internal/datasource/store_test.go`）由 `ECHOPENDB_TEST_MYSQL_HOST / _PORT / _USER / _PASSWORD / _DB` 环境变量驱动，未设置时自动跳过。
 
 ## 验证记录（2026-08-24）
 
@@ -47,5 +37,5 @@ echopen_test:<redacted>@tcp(cloud-dabase.echopen.cn:20498)/echopen_test_db
 ## 其他约定
 
 - 这是共享测试库，不要存放重要或敏感数据。
-- 密码在此明文记录仅因它是测试账号；正式场景下用户数据源密码由应用加密存储（见功能清单 M1）。
-- 该实例不可用或信息变更时，更新本文件并同步团队。
+- 正式场景下用户数据源密码由应用加密存储（见功能清单 M1）。
+- 该实例不可用或信息变更时，更新本地 `dev-test-db.local.md` 并同步团队。
