@@ -472,35 +472,6 @@ const AiPanel = forwardRef<AiPanelHandle, {target: AiTarget | null, onRunSQL?: (
                     <Button size="small" type="text" icon={<PlusOutlined/>} onClick={newSession}/>
                 </Tooltip>
             </div>
-            {/* 上下文 chip 行：库 chip = 表清单摘要，表 chip = 完整 DDL；「+」只能加当前库的表，跨库走对象树右键 */}
-            <div style={{padding: '0 12px 8px', display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center'}}>
-                {(curSession?.contexts ?? []).map(c => (
-                    <Tag key={ctxKey(c)} closable className="ai-ctx-chip"
-                         onClose={() => removeContext(c)}
-                         icon={c.table === null ? <DatabaseOutlined/> : c.view ? <EyeOutlined/> : <TableOutlined/>}>
-                        {ctxLabel(c)}
-                    </Tag>
-                ))}
-                {(curSession?.contexts.length ?? 0) === 0 && (
-                    <Typography.Text type="secondary" style={{fontSize: 12}}>
-                        右键对象树的库/表可加入对话上下文
-                    </Typography.Text>
-                )}
-                <Select
-                    size="small"
-                    variant="borderless"
-                    showSearch
-                    mode="multiple"
-                    placeholder="+ 加表"
-                    style={{minWidth: 84}}
-                    value={[]}
-                    options={tableOpts.filter(o => !(curSession?.contexts ?? [])
-                        .some(x => x.dsId === target?.dsId && x.dbName === target?.dbName && x.table === o.value))}
-                    optionFilterProp="label"
-                    disabled={!target}
-                    onChange={names => addTablesFromPicker(names as string[])}
-                />
-            </div>
             <div ref={listRef} style={{flex: 1, overflowY: 'auto', padding: '0 12px', minHeight: 0}}>
                 {!curSession || curSession.msgs.length === 0 ? (
                     ready ? (
@@ -521,6 +492,36 @@ const AiPanel = forwardRef<AiPanelHandle, {target: AiTarget | null, onRunSQL?: (
             </div>
             <div style={{padding: 12, borderTop: '1px solid var(--hairline)', background: 'var(--chrome-bg)'}}>
                 <div className="ai-composer">
+                    {/* 上下文 chip 行（紧贴输入框上方）：库 chip = 表清单摘要，表 chip = 完整 DDL；
+                        「+」只能加当前库的表，跨库走对象树右键 */}
+                    <div className="ai-ctx-row">
+                        {(curSession?.contexts ?? []).map(c => (
+                            <Tag key={ctxKey(c)} closable className="ai-ctx-chip"
+                                 onClose={() => removeContext(c)}
+                                 icon={c.table === null ? <DatabaseOutlined/> : c.view ? <EyeOutlined/> : <TableOutlined/>}>
+                                {ctxLabel(c)}
+                            </Tag>
+                        ))}
+                        {(curSession?.contexts.length ?? 0) === 0 && (
+                            <Typography.Text type="secondary" style={{fontSize: 12}}>
+                                右键对象树的库/表可加入对话上下文
+                            </Typography.Text>
+                        )}
+                        <Select
+                            size="small"
+                            variant="borderless"
+                            showSearch
+                            mode="multiple"
+                            placeholder="+ 加表"
+                            style={{minWidth: 84}}
+                            value={[]}
+                            options={tableOpts.filter(o => !(curSession?.contexts ?? [])
+                                .some(x => x.dsId === target?.dsId && x.dbName === target?.dbName && x.table === o.value))}
+                            optionFilterProp="label"
+                            disabled={!target}
+                            onChange={names => addTablesFromPicker(names as string[])}
+                        />
+                    </div>
                     <Input.TextArea
                         variant="borderless"
                         value={input}
