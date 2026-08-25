@@ -152,17 +152,20 @@ export default function SqlEditor({value, onChange, mysql, running, onRun, schem
                     // 现代化外观：编辑器本体（光标/选区/活动行/槽道）+ 补全弹层（圆角卡片、
                     // 选中行、圆角彩色字母图标）+ 搜索面板。颜色全部引用 style.css 的设计令牌
                     // （CSS 变量），亮暗主题切换即时跟随，编辑器无需重建。
-                    // EditorView.theme 压过 CM 内置基础主题，无需 !important。
+                    // EditorView.theme 压过 CM 内置基础主题——除选区与括号匹配：内置规则用了
+                    // 5 层类选择器（&light.cm-focused > .cm-scroller > .cm-selectionLayer …），
+                    // 生成的选择器压不过，这两条必须 !important 才能真正接管（否则聚焦时选区
+                    // 一直是内置浅紫 #d7d4f0，不随主题）。
                     EditorView.theme({
                         '&': {height: '100%', fontSize: 13, fontFamily: 'var(--font-mono)', color: 'var(--text-1)'},
                         '.cm-scroller': {overflow: 'auto'},
                         '.cm-content': {padding: '8px 0 60px'},
                         '.cm-cursor': {borderLeft: '2px solid var(--accent)'},
-                        '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': {backgroundColor: 'rgba(var(--accent-rgb), 0.28)'},
+                        '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': {backgroundColor: 'rgba(var(--accent-rgb), 0.28) !important'},
                         '.cm-activeLine': {backgroundColor: 'var(--bg-hover)'},
                         '.cm-gutters': {backgroundColor: 'var(--bg-inset)', color: 'var(--text-3)', border: 'none', borderRight: '1px solid var(--border)'},
                         '.cm-activeLineGutter': {backgroundColor: 'transparent', color: 'var(--text-2)'},
-                        '.cm-matchingBracket': {backgroundColor: 'rgba(var(--accent-rgb), 0.14)', color: 'inherit', outline: 'none', borderBottom: '1px solid rgba(var(--accent-rgb), 0.5)'},
+                        '.cm-matchingBracket': {backgroundColor: 'rgba(var(--accent-rgb), 0.14) !important', color: 'inherit', outline: 'none', borderBottom: '1px solid rgba(var(--accent-rgb), 0.5)'},
                         '.cm-selectionMatch': {backgroundColor: 'rgba(var(--accent-rgb), 0.10)'},
                         // ---- 补全弹层 ----
                         '.cm-tooltip.cm-tooltip-autocomplete': {
