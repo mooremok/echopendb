@@ -147,7 +147,7 @@ export default function AiPanel({target, onRunSQL}: {
 
         // 系统提示：角色 + 方言 + 选中表的 DDL + 技能
         const parts: string[] = [
-            '你是 EchoOpenDB（数据库管理工具）内置的 AI 助手。',
+            '你是 EchoPenDB（数据库管理工具）内置的 AI 助手。',
             target ? `用户正在管理 ${target.mysql ? 'MySQL' : 'SQLite'} 数据库，写 SQL 必须符合该方言。` : '',
             '用简体中文回答，输出 Markdown；SQL 语句放在 ```sql 代码块里。',
         ]

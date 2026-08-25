@@ -77,7 +77,7 @@ export default function App() {
         if (!(window as unknown as {runtime?: unknown}).runtime) return
         return EventsOn('app:close-request', () => {
             modal.confirm({
-                title: '退出 EchoOpenDB？',
+                title: '退出 EchoPenDB？',
                 content: '表数据编辑等未保存的改动会丢失，请确认后再退出。',
                 okText: '退出',
                 okButtonProps: {danger: true},
@@ -322,7 +322,7 @@ export default function App() {
         <Layout style={{height: '100vh'}}>
             <div className="titlebar" style={{'--wails-draggable': 'drag'} as CSSProperties}>
                 <LogoMark/>
-                <Typography.Text strong>EchoOpenDB</Typography.Text>
+                <Typography.Text strong>EchoPenDB</Typography.Text>
                 <span style={{flex: 1}}/>
                 <span style={{'--wails-draggable': 'no-drag'} as CSSProperties}>
                     <Tooltip title="系统设置">
