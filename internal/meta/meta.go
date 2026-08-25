@@ -5,6 +5,7 @@ package meta
 import (
 	"database/sql"
 	"fmt"
+	"sort"
 	"strings"
 
 	"echopendb/internal/datasource"
@@ -39,11 +40,22 @@ type IndexInfo struct {
 	Type    string   `json:"type"`
 }
 
+// ForeignKey 外键：本表 Columns 按序引用 RefSchema 库 RefTable 表的 RefColumns（一一对应）。
+// SQLite 的外键无名称，用 fk_<PRAGMA id> 代号；隐式引用父表主键时 RefColumns 由父表主键解析而来
+type ForeignKey struct {
+	Name       string   `json:"name"`
+	Columns    []string `json:"columns"`
+	RefSchema  string   `json:"refSchema"`
+	RefTable   string   `json:"refTable"`
+	RefColumns []string `json:"refColumns"`
+}
+
 // TableDetail 表管理页一次取齐的数据
 type TableDetail struct {
-	Columns []ColumnInfo `json:"columns"`
-	Indexes []IndexInfo  `json:"indexes"`
-	DDL     string       `json:"ddl"`
+	Columns     []ColumnInfo `json:"columns"`
+	Indexes     []IndexInfo  `json:"indexes"`
+	ForeignKeys []ForeignKey `json:"foreignKeys"`
+	DDL         string       `json:"ddl"`
 }
 
 // ListDatabases 列库。SQLite 单文件库固定返回 ["main"]。
@@ -311,6 +323,143 @@ func sqliteIndexColumns(db *sql.DB, indexName string) ([]string, error) {
 		}
 	}
 	return cols, rows.Err()
+}
+
+// sqlitePkColumns 取表的主键列（按定义顺序），解析隐式引用父表主键的外键用
+func sqlitePkColumns(db *sql.DB, table string) ([]string, error) {
+	q := fmt.Sprintf(`PRAGMA table_info("%s")`, strings.ReplaceAll(table, `"`, `""`))
+	rows, err := db.Query(q)
+	if err != nil {
+		return nil, fmt.Errorf("查询主键列失败: %w", err)
+	}
+	defer rows.Close()
+	type pkCol struct {
+		pos  int
+		name string
+	}
+	var pks []pkCol
+	for rows.Next() {
+		var cid, notNull, pk int
+		var name, typ string
+		var def any
+		if err := rows.Scan(&cid, &name, &typ, &notNull, &def, &pk); err != nil {
+			return nil, fmt.Errorf("读取主键列失败: %w", err)
+		}
+		if pk > 0 {
+			pks = append(pks, pkCol{pk, name})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	sort.Slice(pks, func(i, j int) bool { return pks[i].pos < pks[j].pos })
+	out := make([]string, 0, len(pks))
+	for _, p := range pks {
+		out = append(out, p.name)
+	}
+	return out, nil
+}
+
+// ListForeignKeys 列出表上声明的外键（按外键名排序）。SQLite 忽略 schema；
+// MySQL 走 information_schema.key_column_usage（referenced_table_name 非空即外键）
+func ListForeignKeys(db *sql.DB, dsType datasource.Type, schema, table string) ([]ForeignKey, error) {
+	if dsType == datasource.TypeSQLite {
+		q := fmt.Sprintf(`PRAGMA foreign_key_list("%s")`, strings.ReplaceAll(table, `"`, `""`))
+		rows, err := db.Query(q)
+		if err != nil {
+			return nil, fmt.Errorf("查询外键失败: %w", err)
+		}
+		defer rows.Close()
+		type rawFkCol struct {
+			id       int
+			seq      int
+			refTable string
+			from     string
+			to       sql.NullString
+		}
+		var list []rawFkCol
+		for rows.Next() {
+			var c rawFkCol
+			var onUpdate, onDelete, match string
+			if err := rows.Scan(&c.id, &c.seq, &c.refTable, &c.from, &c.to, &onUpdate, &onDelete, &match); err != nil {
+				return nil, fmt.Errorf("读取外键失败: %w", err)
+			}
+			list = append(list, c)
+		}
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("读取外键失败: %w", err)
+		}
+		// PRAGMA 按 id 倒序返回，先按 (id, seq) 排正
+		sort.Slice(list, func(i, j int) bool {
+			if list[i].id != list[j].id {
+				return list[i].id < list[j].id
+			}
+			return list[i].seq < list[j].seq
+		})
+		out := make([]ForeignKey, 0)
+		for i := 0; i < len(list); {
+			j := i
+			for j < len(list) && list[j].id == list[i].id {
+				j++
+			}
+			fk := ForeignKey{
+				Name:      fmt.Sprintf("fk_%d", list[i].id),
+				RefSchema: schema,
+				RefTable:  list[i].refTable,
+			}
+			for _, c := range list[i:j] {
+				fk.Columns = append(fk.Columns, c.from)
+				fk.RefColumns = append(fk.RefColumns, c.to.String)
+			}
+			// 引用列为空 = 隐式引用父表主键，解析出真实列名
+			if len(fk.RefColumns) > 0 && fk.RefColumns[0] == "" {
+				pks, err := sqlitePkColumns(db, fk.RefTable)
+				if err != nil {
+					return nil, err
+				}
+				if len(pks) != len(fk.RefColumns) {
+					return nil, fmt.Errorf("外键引用 %s 的主键，但主键列数 %d 与外键列数 %d 对不上", fk.RefTable, len(pks), len(fk.RefColumns))
+				}
+				fk.RefColumns = pks
+			}
+			out = append(out, fk)
+			i = j
+		}
+		return out, nil
+	}
+	rows, err := db.Query(`SELECT constraint_name, column_name,
+		referenced_table_schema, referenced_table_name, referenced_column_name
+		FROM information_schema.key_column_usage
+		WHERE table_schema = ? AND table_name = ? AND referenced_table_name IS NOT NULL
+		ORDER BY constraint_name, ordinal_position`, schema, table)
+	if err != nil {
+		return nil, fmt.Errorf("查询外键失败: %w", err)
+	}
+	defer rows.Close()
+	var order []string
+	byName := map[string]*ForeignKey{}
+	for rows.Next() {
+		var name, col, refSchema, refTable, refCol string
+		if err := rows.Scan(&name, &col, &refSchema, &refTable, &refCol); err != nil {
+			return nil, fmt.Errorf("读取外键失败: %w", err)
+		}
+		fk := byName[name]
+		if fk == nil {
+			fk = &ForeignKey{Name: name, RefSchema: refSchema, RefTable: refTable}
+			byName[name] = fk
+			order = append(order, name)
+		}
+		fk.Columns = append(fk.Columns, col)
+		fk.RefColumns = append(fk.RefColumns, refCol)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("读取外键失败: %w", err)
+	}
+	out := make([]ForeignKey, 0, len(order))
+	for _, name := range order {
+		out = append(out, *byName[name])
+	}
+	return out, nil
 }
 
 // TableDDL 取建表（或建视图）语句。SQLite 来自 sqlite_master；MySQL 表用 SHOW CREATE TABLE，

@@ -259,7 +259,7 @@ func (a *App) ListTableColumns(dsID, dbName string) (map[string][]string, error)
 	return meta.TableColumns(conn, ds.Type, dbName)
 }
 
-// GetTableInfo 表管理页签一次取齐列/索引/DDL（视图的索引为空）
+// GetTableInfo 表管理页签一次取齐列/索引/外键/DDL（视图的索引与外键为空）
 func (a *App) GetTableInfo(dsID, dbName, tableName string) (meta.TableDetail, error) {
 	conn, ds, err := a.getConn(dsID, "")
 	if err != nil {
@@ -273,11 +273,15 @@ func (a *App) GetTableInfo(dsID, dbName, tableName string) (meta.TableDetail, er
 	if err != nil {
 		return meta.TableDetail{}, err
 	}
+	fks, err := meta.ListForeignKeys(conn, ds.Type, dbName, tableName)
+	if err != nil {
+		return meta.TableDetail{}, err
+	}
 	ddl, err := meta.TableDDL(conn, ds.Type, dbName, tableName)
 	if err != nil {
 		return meta.TableDetail{}, err
 	}
-	return meta.TableDetail{Columns: cols, Indexes: idx, DDL: ddl}, nil
+	return meta.TableDetail{Columns: cols, Indexes: idx, ForeignKeys: fks, DDL: ddl}, nil
 }
 
 // BuildTableDDL 可视化建表/改表设计器：按方言生成 DDL（只生成不执行）

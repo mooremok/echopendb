@@ -37,6 +37,7 @@ export type DataSource = datasource.DataSource
 export type TableInfo = meta.TableInfo
 export type ColumnInfo = meta.ColumnInfo
 export type IndexInfo = meta.IndexInfo
+export type ForeignKey = meta.ForeignKey
 export type TableDetail = meta.TableDetail
 export type CollationInfo = meta.CollationInfo
 export type StmtResult = sqlrun.StmtResult

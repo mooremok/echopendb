@@ -328,3 +328,52 @@ func TestSQLiteIndexAndDDL(t *testing.T) {
 		t.Fatalf("视图 DDL 不符: %s", ddl)
 	}
 }
+
+func TestSQLiteForeignKeys(t *testing.T) {
+	db := openSQLite(t)
+	for _, q := range []string{
+		`CREATE TABLE user (id INTEGER PRIMARY KEY, email TEXT)`,
+		`CREATE TABLE addr (user_id INTEGER NOT NULL, code TEXT NOT NULL, PRIMARY KEY (user_id, code))`,
+		// 显式引用列 + 隐式引用父表主键 + 复合外键，三条外键
+		`CREATE TABLE card (
+			id INTEGER PRIMARY KEY,
+			owner INTEGER REFERENCES user(id),
+			addr_user INTEGER, addr_code TEXT,
+			plain_user INTEGER,
+			FOREIGN KEY (addr_user, addr_code) REFERENCES addr (user_id, code),
+			FOREIGN KEY (plain_user) REFERENCES user
+		)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("建表失败 %q: %v", q, err)
+		}
+	}
+	fks, err := ListForeignKeys(db, datasource.TypeSQLite, "main", "card")
+	if err != nil {
+		t.Fatalf("ListForeignKeys: %v", err)
+	}
+	byCol := map[string]ForeignKey{}
+	for _, fk := range fks {
+		byCol[strings.Join(fk.Columns, ",")] = fk
+	}
+	if len(fks) != 3 {
+		t.Fatalf("card 应有 3 条外键，实际 %d: %+v", len(fks), fks)
+	}
+	fk := byCol["owner"]
+	if fk.RefTable != "user" || strings.Join(fk.RefColumns, ",") != "id" || fk.RefSchema != "main" {
+		t.Fatalf("显式引用列外键不符: %+v", fk)
+	}
+	fk = byCol["plain_user"]
+	if fk.RefTable != "user" || strings.Join(fk.RefColumns, ",") != "id" {
+		t.Fatalf("隐式引用主键未解析: %+v", fk)
+	}
+	fk = byCol["addr_user,addr_code"]
+	if fk.RefTable != "addr" || strings.Join(fk.RefColumns, ",") != "user_id,code" {
+		t.Fatalf("复合外键列序不符: %+v", fk)
+	}
+	// 无外键的表与视图：空列表不报错
+	fks, err = ListForeignKeys(db, datasource.TypeSQLite, "main", "user")
+	if err != nil || len(fks) != 0 {
+		t.Fatalf("user 外键应为空且不报错: %v %v", fks, err)
+	}
+}

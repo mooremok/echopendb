@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useState} from 'react'
-import {Alert, App as AntApp, Button, Space, Spin, Tabs, Table, Tag, Typography} from 'antd'
+import {Alert, App as AntApp, Button, Space, Spin, Tabs, Table, Tag, Tooltip, Typography} from 'antd'
 import {CopyOutlined, ReloadOutlined} from '@ant-design/icons'
-import {api, ColumnInfo, errMsg, TableDetail as TableDetailData} from '../api'
+import {api, ColumnInfo, errMsg, ForeignKey, TableDetail as TableDetailData} from '../api'
 import DataGrid from './DataGrid'
 import TableDesigner from './TableDesigner'
 
@@ -14,10 +14,12 @@ interface Props {
     view: string // 受控的内层页签：cols | index | ddl | data
     onView: (v: string) => void
     onSchemaChanged: () => void // 改表成功后通知外部刷新对象树
+    locate?: {where: string} // 关联跳转带来的过滤条件（行级定位），透传给数据页
+    onOpenRef: (t: {dbName: string, tableName: string}, where?: string) => void // 打开外键引用的表（新 tab；带 where 时定位到匹配行）
 }
 
 // 表/视图页签：列、索引、DDL、数据 四个子页，一次 GetTableInfo 取齐结构信息
-export default function TableDetail({dsId, dbName, tableName, mysql, isView, view, onView, onSchemaChanged}: Props) {
+export default function TableDetail({dsId, dbName, tableName, mysql, isView, view, onView, onSchemaChanged, locate, onOpenRef}: Props) {
     const {message} = AntApp.useApp()
     const [info, setInfo] = useState<TableDetailData | null>(null)
     const [loading, setLoading] = useState(false)
@@ -54,13 +56,31 @@ export default function TableDetail({dsId, dbName, tableName, mysql, isView, vie
         return <div style={{height: '100%', display: 'grid', placeItems: 'center'}}><Spin/></div>
     }
 
+    // 列名 → 该列参与的外键列表（列页签标签 + 数据页右键跳转共用）
+    const fksByCol: Record<string, ForeignKey[]> = {}
+    for (const fk of info.foreignKeys) {
+        for (const col of fk.columns) {
+            if (fksByCol[col] === undefined) fksByCol[col] = []
+            fksByCol[col].push(fk)
+        }
+    }
+
     const colTableColumns = [
         {
-            title: '列名', dataIndex: 'name', width: 180,
+            title: '列名', dataIndex: 'name', width: 240,
             render: (v: string, c: ColumnInfo) => (
                 <span>
                     {c.key === 'PRI' && <Tag color="gold" style={{marginInlineEnd: 4}}>PK</Tag>}
                     {v}
+                    {fksByCol[c.name]?.map(fk => (
+                        <Tooltip key={fk.name}
+                                 title={`外键 ${fk.name}：${fk.columns.join(', ')} → ${fk.refTable}.${fk.refColumns.join(', ')}`}>
+                            <Tag color="cyan" style={{marginInlineStart: 4, marginInlineEnd: 0, cursor: 'pointer'}}
+                                 onClick={() => onOpenRef({dbName: fk.refSchema, tableName: fk.refTable})}>
+                                FK→{fk.refTable}
+                            </Tag>
+                        </Tooltip>
+                    ))}
                 </span>
             ),
         },
@@ -141,7 +161,8 @@ export default function TableDetail({dsId, dbName, tableName, mysql, isView, vie
                         children: (
                             <DataGrid dsId={dsId} dbName={dbName} tableName={tableName} mysql={mysql}
                                       pkCols={info.columns.filter(c => c.key === 'PRI').map(c => c.name)}
-                                      colTypes={Object.fromEntries(info.columns.map(c => [c.name, c.type]))}/>
+                                      colTypes={Object.fromEntries(info.columns.map(c => [c.name, c.type]))}
+                                      fks={info.foreignKeys} locate={locate} onOpenRef={onOpenRef}/>
                         ),
                     },
                 ]}

@@ -31,6 +31,7 @@ interface TableTab extends TableTarget {
     key: string
     isView: boolean
     view: string // 表页签内当前子页：cols | index | ddl | data
+    locate?: {where: string} // 关联跳转带来的行级定位条件，每次跳转新建对象以重新触发数据页应用
 }
 
 export default function App() {
@@ -204,13 +205,20 @@ export default function App() {
         return rs
     }, [])
 
-    const openTable = useCallback((t: TableTarget, isView: boolean, view: string) => {
+    // where 非空 = 外键行级跳转：表页签切到数据页并携带定位条件（locate 新对象驱动数据页重新过滤）
+    const openTable = useCallback((t: TableTarget, isView: boolean, view: string, where?: string) => {
         const key = `t:${t.dsId}/${t.dbName}/${t.tableName}`
         setTableTabs(prev => {
             const found = prev.find(x => x.key === key)
-            if (!found) return [...prev, {key, ...t, isView, view}]
-            if (found.view === view) return prev
-            return prev.map(x => x.key === key ? {...x, view} : x)
+            if (!found) {
+                const tab: TableTab = {key, ...t, isView, view}
+                if (where !== undefined) tab.locate = {where}
+                return [...prev, tab]
+            }
+            const next = {...found, view}
+            if (where !== undefined) next.locate = {where}
+            if (found.view === next.view && found.locate === next.locate) return prev
+            return prev.map(x => x.key === key ? next : x)
         })
         setActiveTab(key)
     }, [])
@@ -426,6 +434,11 @@ export default function App() {
                                     onView={v => setTableTabs(prev =>
                                         prev.map(x => x.key === t.key ? {...x, view: v} : x))}
                                     onSchemaChanged={() => treeRef.current?.refreshDb(t.dsId, t.dbName)}
+                                    locate={t.locate}
+                                    onOpenRef={(ref, where) => openTable(
+                                        {dsId: t.dsId, dbName: ref.dbName, tableName: ref.tableName},
+                                        false, 'data', where,
+                                    )}
                                 />
                             ),
                         })),

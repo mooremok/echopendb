@@ -35,7 +35,7 @@ echopen_test:<redacted>@tcp(cloud-dabase.echopen.cn:20498)/echopen_test_db
 为对象树 / SQL 工作台等 UI 功能验证，在库内预置了一组演示对象（幂等，可重复执行）：
 
 - `demo_customer`：客户表，含注释列，3 行数据
-- `demo_order`：订单表（外键式 customer_id + DECIMAL 金额），4 行数据
+- `demo_order`：订单表（DECIMAL 金额），4 行数据；2026-08-25 补充真实外键 `fk_demo_order_customer`（`customer_id → demo_customer.id`），供外键识别与关联跳转功能验证
 - `demo_order_v`：视图，订单 join 客户名
 
 ## 权限范围与测试注意事项

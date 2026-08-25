@@ -550,6 +550,26 @@ export namespace meta {
 	        this.comment = source["comment"];
 	    }
 	}
+	export class ForeignKey {
+	    name: string;
+	    columns: string[];
+	    refSchema: string;
+	    refTable: string;
+	    refColumns: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ForeignKey(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.columns = source["columns"];
+	        this.refSchema = source["refSchema"];
+	        this.refTable = source["refTable"];
+	        this.refColumns = source["refColumns"];
+	    }
+	}
 	export class IndexInfo {
 	    name: string;
 	    columns: string[];
@@ -573,6 +593,7 @@ export namespace meta {
 	export class TableDetail {
 	    columns: ColumnInfo[];
 	    indexes: IndexInfo[];
+	    foreignKeys: ForeignKey[];
 	    ddl: string;
 	
 	    static createFrom(source: any = {}) {
@@ -583,6 +604,7 @@ export namespace meta {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.columns = this.convertValues(source["columns"], ColumnInfo);
 	        this.indexes = this.convertValues(source["indexes"], IndexInfo);
+	        this.foreignKeys = this.convertValues(source["foreignKeys"], ForeignKey);
 	        this.ddl = source["ddl"];
 	    }
 	

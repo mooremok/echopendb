@@ -4,7 +4,7 @@ import {Alert, App as AntApp, Button, DatePicker, Divider, Input, InputNumber, M
 import {CheckOutlined, CloseOutlined, CompressOutlined, ExpandOutlined, PlusOutlined, ReloadOutlined} from '@ant-design/icons'
 import dayjs from 'dayjs'
 import customParseFormat from 'dayjs/plugin/customParseFormat'
-import {api, ddl, errMsg} from '../api'
+import {api, ddl, errMsg, ForeignKey} from '../api'
 import {quoteIdent} from '../sqlTemplates'
 
 dayjs.extend(customParseFormat)
@@ -45,6 +45,9 @@ interface Props {
     mysql: boolean
     pkCols: string[] // 主键列名；空 = 无主键（或视图）。改值/删行需要主键定位，新增行不需要
     colTypes: Record<string, string> // 列名 → 列类型（MySQL COLUMN_TYPE / SQLite 声明类型），编辑器分派用
+    fks: ForeignKey[] // 表上声明的外键：右键单元格按列匹配，提供跳转引用表的入口
+    locate?: {where: string} // 关联跳转带来的过滤条件，对象每次新建（重复跳转同一表也会重新应用）
+    onOpenRef: (t: {dbName: string, tableName: string}, where: string) => void // 跳转引用表并按外键值定位行
 }
 
 interface OrderState {
@@ -114,13 +117,15 @@ function pickEditor(dbType: string | undefined, cur: string | null): EditorSpec 
 // 列表末尾追加草稿行，勾选行删除（确认后立即执行）。列宽按内容自适应、单列封顶、总宽不超
 // 视口（可拖拽微调，总宽恒定）。SQL 由 Go 按主键生成；查询复用 ExecuteSQL 拼 LIMIT/OFFSET，
 // 过滤条件是原样拼进 WHERE 的 SQL 片段（桌面工具惯例）。
-export default function DataGrid({dsId, dbName, tableName, mysql, pkCols, colTypes}: Props) {
+export default function DataGrid({dsId, dbName, tableName, mysql, pkCols, colTypes, fks, locate, onOpenRef}: Props) {
     const {message, modal} = AntApp.useApp()
     const [page, setPage] = useState(1)
     const [pageSize, setPageSize] = useState(50)
     const [order, setOrder] = useState<OrderState | null>(null)
-    const [whereInput, setWhereInput] = useState('')
-    const [where, setWhere] = useState('')
+    // 初值取关联跳转带来的定位条件（若跳转打开）：首个查询直接带过滤，不闪未过滤的一页
+    const initWhere = locate === undefined ? '' : locate.where
+    const [whereInput, setWhereInput] = useState(initWhere)
+    const [where, setWhere] = useState(initWhere)
     const [columns, setColumns] = useState<string[]>([])
     const [rows, setRows] = useState<unknown[][]>([])
     const [total, setTotal] = useState(0)
@@ -146,6 +151,15 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols, colTyp
         window.addEventListener('keydown', onKey)
         return () => window.removeEventListener('keydown', onKey)
     }, [ctxMenu])
+
+    // 关联跳转定位：别的表右键「跳转」打开本表时，把外键过滤条件灌进 WHERE 并回第一页。
+    // locate 由外部每次跳转新建对象，跳同一张表/同一值也会重新应用
+    useEffect(() => {
+        if (locate === undefined) return
+        setWhereInput(locate.where)
+        setWhere(locate.where)
+        setPage(1)
+    }, [locate])
 
     // 手工列宽（下标对应 gridColumns）。拖列头右缘调整：相邻两列此消彼长、表格总宽不变；
     // 首次拖动时把全部列宽从 DOM 实测后固定（colgroup 直接改像素，零 React 渲染），松手一次性写回 state
@@ -436,6 +450,20 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols, colTyp
         })
     }
 
+    // 拼引用表的定位条件：外键各列取当前行的值（复合外键逐列 AND）；任一值为 NULL 则引用悬空，
+    // 返回 null 不提供跳转入口。值按字符串字面量转义（两库都接受 '' 转义，数值列会按亲和性比较）
+    function refWhere(fk: ForeignKey, ri: number): string | null {
+        const parts: string[] = []
+        for (let i = 0; i < fk.columns.length; i++) {
+            const ci = columns.indexOf(fk.columns[i])
+            if (ci < 0) return null
+            const v = cellStr(rows[ri]?.[ci])
+            if (v === null) return null
+            parts.push(`${quoteIdent(fk.refColumns[i], mysql)} = '${v.replaceAll("'", "''")}'`)
+        }
+        return parts.join(' AND ')
+    }
+
     function serverCell(ri: number, ci: number) {
         const v = rows[ri]?.[ci]
         return (
@@ -518,6 +546,22 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols, colTyp
     const editor = editing !== null
         ? pickEditor(colTypes[columns[editing.ci]], cellStr(rows[editing.ri]?.[editing.ci]))
         : null
+    // 右键菜单的关联跳转项：当前列参与的外键 × 行内各外键列的值（悬空引用不提供）；
+    // 顺带算菜单贴边收窄坐标——宽 200（标签「跳转 <表名>」留量），高按条目数算（padding 12 + 每条 30）
+    const ctxJumps: {fk: ForeignKey, where: string}[] = []
+    let ctxMenuLeft = 0
+    let ctxMenuTop = 0
+    if (ctxMenu !== null) {
+        for (const fk of fks) {
+            if (!fk.columns.includes(columns[ctxMenu.ci])) continue
+            const w = refWhere(fk, ctxMenu.ri)
+            if (w !== null) ctxJumps.push({fk, where: w})
+        }
+        const menuW = 200
+        const menuH = 12 + 30 * (2 + ctxJumps.length)
+        ctxMenuLeft = Math.min(ctxMenu.x, window.innerWidth - menuW)
+        ctxMenuTop = Math.min(ctxMenu.y, window.innerHeight - menuH)
+    }
 
     return (
         <div style={{height: '100%', display: 'flex', flexDirection: 'column', gap: 8}}>
@@ -584,7 +628,7 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols, colTyp
                     }}
                 />
             </div>
-            {ctxMenu && (
+            {ctxMenu !== null && (
                 <>
                     {/* 全屏透明遮罩：点空白/再右键关闭菜单 */}
                     <div style={{position: 'fixed', inset: 0, zIndex: 1000}}
@@ -595,11 +639,10 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols, colTyp
                          }}/>
                     <div className="ctx-menu" style={{
                         position: 'fixed',
-                        left: Math.min(ctxMenu.x, window.innerWidth - 170),
-                        top: Math.min(ctxMenu.y, window.innerHeight - 96),
+                        left: ctxMenuLeft,
+                        top: ctxMenuTop,
                         // 菜单从光标点「长出来」：origin 对齐右键落点（含贴边收窄后的偏移）
-                        transformOrigin: `${ctxMenu.x - Math.min(ctxMenu.x, window.innerWidth - 170)}px `
-                            + `${ctxMenu.y - Math.min(ctxMenu.y, window.innerHeight - 96)}px`,
+                        transformOrigin: `${ctxMenu.x - ctxMenuLeft}px ${ctxMenu.y - ctxMenuTop}px`,
                     }}>
                         <div className="ctx-item" onClick={() => {
                             const {ri, ci} = ctxMenu
@@ -611,6 +654,15 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols, colTyp
                             setCtxMenu(null)
                             message.success('已复制')
                         }}>复制单元格值</div>
+                        {ctxJumps.map(({fk, where}) => (
+                            <div key={fk.name} className="ctx-item" title={`过滤条件：${where}`}
+                                 onClick={() => {
+                                     setCtxMenu(null)
+                                     onOpenRef({dbName: fk.refSchema, tableName: fk.refTable}, where)
+                                 }}>
+                                跳转 {fk.refTable}
+                            </div>
+                        ))}
                     </div>
                 </>
             )}
