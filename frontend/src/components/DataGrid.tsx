@@ -1,12 +1,17 @@
-import {useCallback, useEffect, useRef, useState} from 'react'
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import type {ComponentProps, MouseEvent as ReactMouseEvent} from 'react'
-import {Alert, App as AntApp, Button, Divider, Input, Space, Table, Tooltip, Typography, type TableProps} from 'antd'
+import {Alert, App as AntApp, Button, Divider, Input, Modal, Space, Table, Tooltip, Typography, type TableProps} from 'antd'
 import {CheckOutlined, CloseOutlined, PlusOutlined, ReloadOutlined} from '@ant-design/icons'
 import {api, ddl, errMsg} from '../api'
 import {quoteIdent} from '../sqlTemplates'
 
 // 列宽下限：再窄数字/图标就完全不可见了
 const COL_MIN_W = 20
+// 自动列宽：单元格内容再长单列也不超过 COL_MAX_W；超视口时整体压缩的地板与估宽字符系数
+const COL_MAX_W = 280
+const COL_AUTO_MIN = 70
+const COL_FIT_FLOOR = 48
+const CHAR_W = 7.5
 
 // 列头单元格：右缘 6px 拖拽把手（勾选列与最后一列由 CSS 隐藏把手，总宽因此恒定不变）
 function ResizableTh({onColResize, children, ...rest}: ComponentProps<'th'> & {
@@ -54,8 +59,9 @@ interface GridRec {
     row?: NewRow
 }
 
-// 表数据页：双击单元格改值（失焦/回车提交，弹确认框后执行），新增一行按钮在列表末尾追加草稿行，
-// 勾选行删除（确认后立即执行）。SQL 由 Go 按主键生成；查询复用 ExecuteSQL 拼 LIMIT/OFFSET，
+// 表数据页：双击/右键单元格在模态窗中改值（保存时弹确认框展示 SQL 后执行），新增一行按钮在
+// 列表末尾追加草稿行，勾选行删除（确认后立即执行）。列宽按内容自适应、单列封顶、总宽不超
+// 视口（可拖拽微调，总宽恒定）。SQL 由 Go 按主键生成；查询复用 ExecuteSQL 拼 LIMIT/OFFSET，
 // 过滤条件是原样拼进 WHERE 的 SQL 片段（桌面工具惯例）。
 export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props) {
     const {message, modal} = AntApp.useApp()
@@ -71,11 +77,11 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
     const [loading, setLoading] = useState(false)
     const [newRows, setNewRows] = useState<NewRow[]>([])
     const [selected, setSelected] = useState<React.Key[]>([])
-    // 正在编辑的单元格：rows 的行下标 + 列下标；editVal 为 null 表示本次要写成 NULL
+    // 正在编辑的单元格（模态窗）：rows 的行下标 + 列下标；editVal 为 null 表示本次要写成 NULL
     const [editing, setEditing] = useState<{ri: number, ci: number} | null>(null)
     const [editVal, setEditVal] = useState<string | null>(null)
-    // commit 的幂等保护：回车后会紧跟一次 blur，ref 同步清掉避免提交两次
-    const commitGuard = useRef(false)
+    // 单元格右键菜单：屏幕坐标 + 目标单元格
+    const [ctxMenu, setCtxMenu] = useState<{x: number, y: number, ri: number, ci: number} | null>(null)
     const ridSeq = useRef(0)
 
     // 手工列宽（下标对应 gridColumns）。拖列头右缘调整：相邻两列此消彼长、表格总宽不变；
@@ -85,6 +91,40 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
     useEffect(() => {
         setColWidths({})
     }, [colSig])
+
+    // 中栏视口宽度（分栏可拖，ResizeObserver 跟踪）——表格总宽的上限
+    const boxRef = useRef<HTMLDivElement>(null)
+    const [boxW, setBoxW] = useState(0)
+    useEffect(() => {
+        const el = boxRef.current
+        if (!el) return
+        const ro = new ResizeObserver(() => setBoxW(el.clientWidth))
+        ro.observe(el)
+        setBoxW(el.clientWidth)
+        return () => ro.disconnect()
+    }, [])
+
+    // 自动列宽：按列头与单元格内容估宽，单列封顶 COL_MAX_W；总宽超出视口时按比例压缩，
+    // 压到地板仍放不下（几十列的宽表）才出横向滚动。拖拽过的列以 colWidths 为准，总宽不变。
+    const autoWidths = useMemo(() => {
+        const fixed = 32 + (newRows.length > 0 ? 84 : 0)
+        const lens = columns.map((c, ci) => {
+            let max = c.length
+            for (const r of rows) {
+                const v = r[ci]
+                if (v != null) max = Math.max(max, Math.min(String(v).length, 40))
+            }
+            return max
+        })
+        const ws = lens.map(l => Math.min(COL_MAX_W, Math.max(COL_AUTO_MIN, Math.round(l * CHAR_W) + 26)))
+        const avail = boxW - fixed - 2
+        const sum = ws.reduce((a, b) => a + b, 0)
+        if (avail > 0 && sum > avail) {
+            const k = avail / sum
+            return ws.map(w => Math.max(COL_FIT_FLOOR, Math.round(w * k)))
+        }
+        return ws
+    }, [columns, rows, boxW, newRows.length])
 
     const startColResize = useCallback((th: HTMLTableCellElement, e: ReactMouseEvent<HTMLSpanElement>) => {
         const table = th.closest('table')
@@ -181,23 +221,22 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
             return
         }
         const v = rows[ri]?.[ci]
-        commitGuard.current = true
-        // NULL 格也直接进入可输入状态（空串 + NULL 提示占位）；显式写 NULL 用 ∅
         setEditVal(v == null ? '' : String(v))
         setEditing({ri, ci})
     }
 
-    // 失焦/回车提交：没改动静默关闭；有改动弹确认框执行
-    async function commitCell() {
-        if (!commitGuard.current || !editing) return
-        commitGuard.current = false
+    // 模态窗「保存」：没改动静默关闭；有改动弹 SQL 确认后执行，确认框取消时保留编辑窗继续改
+    async function saveCellEdit() {
+        if (!editing) return
         const {ri, ci} = editing
-        setEditing(null)
         const orig = rows[ri]?.[ci]
         const origNorm = orig == null ? null : String(orig)
         // 原 NULL 且留空 = 保持 NULL 不动，不产生语句
         const commitVal = editVal === '' && origNorm === null ? null : editVal
-        if (commitVal === origNorm) return
+        if (commitVal === origNorm) {
+            setEditing(null)
+            return
+        }
         const pkIdx = pkIndex()
         if (!pkIdx) {
             message.error('查询结果里缺少主键列，无法定位行')
@@ -226,6 +265,7 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
                     message.error(`修改失败：${bad.error}`)
                     return
                 }
+                setEditing(null)
                 message.success('已修改')
                 void fetchPage()
             },
@@ -336,42 +376,17 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
 
     function serverCell(ri: number, ci: number) {
         const v = rows[ri]?.[ci]
-        const isEditing = !!editing && editing.ri === ri && editing.ci === ci
         return (
-            // 编辑框绝对定位铺满单元格盖在原文字上：原文字继续占位，列宽不会因输入框的默认宽度被撑开
-            <span style={{display: 'block', position: 'relative'}} onDoubleClick={() => openCell(ri, ci)}>
+            <span
+                style={{display: 'block'}}
+                title={v == null ? undefined : String(v)}
+                onDoubleClick={() => openCell(ri, ci)}
+                onContextMenu={e => {
+                    e.preventDefault()
+                    setCtxMenu({x: e.clientX, y: e.clientY, ri, ci})
+                }}
+            >
                 {v == null ? <span style={{color: '#bfbfbf'}}>NULL</span> : String(v)}
-                {isEditing && (
-                    <Input
-                        size="small"
-                        variant="borderless"
-                        style={{position: 'absolute', inset: 0, padding: 0, background: '#fff'}}
-                        autoFocus
-                        value={editVal ?? ''}
-                        disabled={editVal === null}
-                        placeholder={editVal === null || v == null ? 'NULL' : ''}
-                        onFocus={e => e.target.select()}
-                        onChange={e => setEditVal(e.target.value)}
-                        onPressEnter={() => void commitCell()}
-                        onBlur={() => void commitCell()}
-                        onKeyDown={e => {
-                            if (e.key === 'Escape') {
-                                commitGuard.current = false
-                                setEditing(null)
-                            }
-                        }}
-                        suffix={(
-                            <a
-                                onClick={e => {
-                                    e.stopPropagation()
-                                    setEditVal(editVal === null ? '' : null)
-                                }}
-                                style={{fontSize: 10, color: editVal === null ? 'var(--primary)' : '#bfbfbf'}}
-                                title="设为 / 取消 NULL"
-                            >∅</a>
-                        )}
-                    />
-                )}
             </span>
         )
     }
@@ -408,7 +423,7 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
         ...columns.map((c, ci) => ({
             title: c,
             key: c,
-            width: colWidths[ci],
+            width: colWidths[ci] ?? autoWidths[ci],
             ellipsis: true,
             sorter: true,
             sortOrder: order?.col === c ? (order.dir === 'ASC' ? 'ascend' as const : 'descend' as const) : undefined,
@@ -463,10 +478,10 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
                         删除选中{selCount > 0 ? ` (${selCount})` : ''}
                     </Button>
                 </Tooltip>
-                <Typography.Text type="secondary">双击单元格修改，失焦或回车提交</Typography.Text>
+                <Typography.Text type="secondary">双击或右键编辑单元格</Typography.Text>
             </Space>
             {error && <Alert type="error" showIcon style={{whiteSpace: 'pre-wrap'}} message={error}/>}
-            <div style={{flex: 1, minHeight: 0, overflow: 'auto'}}>
+            <div ref={boxRef} style={{flex: 1, minHeight: 0, overflow: 'auto'}}>
                 <Table<GridRec>
                     size="small"
                     loading={loading}
@@ -502,6 +517,63 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
                     }}
                 />
             </div>
+            {ctxMenu && (
+                <>
+                    {/* 全屏透明遮罩：点空白/再右键关闭菜单 */}
+                    <div style={{position: 'fixed', inset: 0, zIndex: 1000}}
+                         onClick={() => setCtxMenu(null)}
+                         onContextMenu={e => {
+                             e.preventDefault()
+                             setCtxMenu(null)
+                         }}/>
+                    <div className="ctx-menu" style={{
+                        position: 'fixed',
+                        left: Math.min(ctxMenu.x, window.innerWidth - 170),
+                        top: Math.min(ctxMenu.y, window.innerHeight - 96),
+                    }}>
+                        <div className="ctx-item" onClick={() => {
+                            const {ri, ci} = ctxMenu
+                            setCtxMenu(null)
+                            openCell(ri, ci)
+                        }}>编辑</div>
+                        <div className="ctx-item" onClick={() => {
+                            void navigator.clipboard.writeText(String(rows[ctxMenu.ri]?.[ctxMenu.ci] ?? 'NULL'))
+                            setCtxMenu(null)
+                            message.success('已复制')
+                        }}>复制单元格值</div>
+                    </div>
+                </>
+            )}
+            <Modal
+                open={editing !== null}
+                title={editing ? `编辑 ${tableName} · ${columns[editing.ci]}` : ''}
+                okText="保存"
+                cancelText="取消"
+                width={560}
+                onOk={() => void saveCellEdit()}
+                onCancel={() => setEditing(null)}
+            >
+                {editing && (
+                    <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6}}>
+                        <Typography.Text type="secondary" style={{fontSize: 12}} ellipsis>
+                            原值：{rows[editing.ri]?.[editing.ci] == null ? 'NULL' : String(rows[editing.ri][editing.ci])}
+                        </Typography.Text>
+                        <a onClick={() => setEditVal(editVal === null ? '' : null)}
+                           style={{fontSize: 12, color: editVal === null ? 'var(--primary)' : undefined}}>
+                            {editVal === null ? '取消 NULL，输入值' : '写为 NULL'}
+                        </a>
+                    </div>
+                )}
+                <Input.TextArea
+                    autoFocus
+                    autoSize={{minRows: 4, maxRows: 14}}
+                    style={{fontFamily: 'var(--mono)'}}
+                    value={editVal ?? ''}
+                    disabled={editVal === null}
+                    placeholder={editVal === null ? '保存后将写入 NULL' : '输入新值'}
+                    onChange={e => setEditVal(e.target.value)}
+                />
+            </Modal>
         </div>
     )
 }

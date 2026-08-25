@@ -159,6 +159,24 @@ th.ant-table-selection-column .col-resizer,
 .ant-table-thead > tr > th:last-child .col-resizer { display: none; }
 body.col-resizing, body.col-resizing * { cursor: col-resize !important; }
 
+/* 数据表单元格右键菜单（fixed 定位单例，DataGrid 控制） */
+.ctx-menu {
+  background: #fff;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  box-shadow: 0 6px 16px rgba(31, 35, 41, 0.10);
+  padding: 4px;
+  min-width: 150px;
+  z-index: 1001;
+  font-size: 12.5px;
+}
+.ctx-item {
+  padding: 5px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.ctx-item:hover { background: rgba(31, 35, 41, 0.05); }
+
 /* 确认弹窗里的 SQL 预览块 */
 .sql-preview {
   max-height: 220px;
