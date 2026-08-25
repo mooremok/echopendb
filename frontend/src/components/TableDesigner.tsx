@@ -1,7 +1,19 @@
 import {useCallback, useEffect, useState} from 'react'
-import {Alert, App as AntApp, Button, Checkbox, Input, Modal, Space, Table, Typography} from 'antd'
+import {Alert, App as AntApp, AutoComplete, Button, Checkbox, Input, Modal, Space, Table, Typography} from 'antd'
 import {DeleteOutlined, PlusOutlined} from '@ant-design/icons'
 import {api, ColumnInfo, ddl, errMsg} from '../api'
+
+// 类型候选（带典型长度参数，选后可继续编辑）。AutoComplete 允许自由输入，
+// 覆盖 ENUM('a','b') 等带参数类型与库里读回的完整类型（如 int unsigned）
+const MYSQL_TYPES = [
+    'TINYINT', 'SMALLINT', 'MEDIUMINT', 'INT', 'BIGINT',
+    'DECIMAL(10,2)', 'FLOAT', 'DOUBLE',
+    'CHAR(10)', 'VARCHAR(50)', 'TINYTEXT', 'TEXT', 'MEDIUMTEXT', 'LONGTEXT',
+    'DATE', 'TIME', 'DATETIME', 'TIMESTAMP', 'YEAR',
+    'BINARY(16)', 'VARBINARY(64)', 'TINYBLOB', 'BLOB', 'MEDIUMBLOB', 'LONGBLOB',
+    'JSON', 'BIT(1)', 'BOOLEAN',
+].map(v => ({value: v}))
+const SQLITE_TYPES = ['INTEGER', 'TEXT', 'REAL', 'BLOB', 'NUMERIC', 'BOOLEAN', 'DATE', 'DATETIME'].map(v => ({value: v}))
 
 // 设计器中的一行。origName 非空 = 库里已有的列（改表时作为 diff 基线）
 interface ColRow {
@@ -152,8 +164,15 @@ export default function TableDesigner({open, mysql, alter, dsId, dbName, table, 
         {
             title: '类型', width: 160,
             render: (_v: unknown, r: ColRow, i: number) => (
-                <Input size="small" value={r.type} placeholder="如 VARCHAR(50)" disabled={lockedOf(r)}
-                       onChange={e => patchRow(i, {type: e.target.value})}/>
+                <AutoComplete
+                    size="small" style={{width: '100%'}}
+                    value={r.type} disabled={lockedOf(r)}
+                    placeholder="选择或输入类型"
+                    options={mysql ? MYSQL_TYPES : SQLITE_TYPES}
+                    filterOption={(input, opt) =>
+                        String(opt?.value ?? '').toLowerCase().includes(input.trim().toLowerCase())}
+                    onChange={v => patchRow(i, {type: v})}
+                />
             ),
         },
         {
