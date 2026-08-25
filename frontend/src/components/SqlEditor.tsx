@@ -140,9 +140,58 @@ export default function SqlEditor({value, onChange, mysql, running, onRun, schem
                             onChangeRef.current(u.state.doc.toString())
                         }
                     }),
+                    // 现代化外观：编辑器本体（光标/选区/活动行/槽道）+ 补全弹层（圆角白卡、
+                    // 浅蓝选中行、圆角彩色字母图标）+ 搜索面板，统一应用配色与发丝线语言。
+                    // EditorView.theme 压过 CM 内置基础主题，无需 !important。
                     EditorView.theme({
-                        '&': {height: '100%', fontSize: 13, fontFamily: "ui-monospace, 'Cascadia Code', Consolas, Menlo, monospace"},
+                        '&': {height: '100%', fontSize: 13, fontFamily: "ui-monospace, 'Cascadia Code', Consolas, Menlo, monospace", color: '#24292e'},
                         '.cm-scroller': {overflow: 'auto'},
+                        '.cm-content': {padding: '8px 0 60px'},
+                        '.cm-cursor': {borderLeft: '2px solid #3574f0'},
+                        '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': {backgroundColor: 'rgba(53, 116, 240, 0.16)'},
+                        '.cm-activeLine': {backgroundColor: '#f7f8fa'},
+                        '.cm-gutters': {backgroundColor: '#fff', color: '#b3bac3', border: 'none', borderRight: '1px solid #eef0f3'},
+                        '.cm-activeLineGutter': {backgroundColor: 'transparent', color: '#5a6068'},
+                        '.cm-matchingBracket': {backgroundColor: 'rgba(53, 116, 240, 0.12)', color: 'inherit', outline: 'none', borderBottom: '1px solid rgba(53, 116, 240, 0.5)'},
+                        '.cm-selectionMatch': {backgroundColor: 'rgba(53, 116, 240, 0.10)'},
+                        // ---- 补全弹层 ----
+                        '.cm-tooltip.cm-tooltip-autocomplete': {
+                            border: '1px solid #e8eaee',
+                            borderRadius: '8px',
+                            boxShadow: '0 6px 16px rgba(31, 35, 41, 0.10)',
+                            background: '#fff',
+                            padding: '4px',
+                            maxHeight: '16em',
+                        },
+                        '.cm-tooltip-autocomplete ul li': {
+                            borderRadius: '5px',
+                            padding: '4px 8px 4px 6px',
+                            color: '#24292e',
+                            lineHeight: '1.5',
+                            fontSize: '12.5px',
+                        },
+                        '.cm-tooltip-autocomplete ul li[aria-selected]': {backgroundColor: 'rgba(53, 116, 240, 0.10)', color: '#24292e'},
+                        '.cm-completionMatchedText': {color: '#3574f0', fontWeight: '600', textDecoration: 'none'},
+                        // 图标：CM 默认的符号图标（ƒ ▣ 等）换成 14px 圆角色块字母
+                        '.cm-completionIcon': {fontSize: '0', paddingRight: '0', marginRight: '7px', opacity: '1'},
+                        '.cm-completionIcon::before': {
+                            content: '""', display: 'inline-block', width: '14px', height: '14px',
+                            borderRadius: '4px', fontSize: '9px', fontWeight: '700',
+                            lineHeight: '14px', textAlign: 'center', verticalAlign: 'middle',
+                        },
+                        '.cm-completionIcon-keyword::before': {content: '"K"', color: '#8250df', backgroundColor: 'rgba(130, 80, 223, 0.14)'},
+                        '.cm-completionIcon-type::before, .cm-completionIcon-class::before': {content: '"T"', color: '#b7791f', backgroundColor: 'rgba(191, 121, 33, 0.15)'},
+                        '.cm-completionIcon-property::before': {content: '"C"', color: '#0969da', backgroundColor: 'rgba(9, 105, 218, 0.13)'},
+                        '.cm-completionIcon-namespace::before': {content: '"D"', color: '#1a7f37', backgroundColor: 'rgba(26, 127, 55, 0.13)'},
+                        '.cm-completionIcon-variable::before, .cm-completionIcon-text::before': {content: '"V"', color: '#57606a', backgroundColor: 'rgba(87, 96, 106, 0.13)'},
+                        '.cm-completionIcon-function::before, .cm-completionIcon-method::before': {content: '"F"', color: '#8250df', backgroundColor: 'rgba(130, 80, 223, 0.14)'},
+                        // 选中项的图标提示浮层
+                        '.cm-tooltip.cm-completionInfo': {border: '1px solid #e8eaee', borderRadius: '6px', boxShadow: '0 6px 16px rgba(31, 35, 41, 0.10)', fontSize: '12px'},
+                        // ---- 搜索面板（basicSetup 自带 Ctrl+F）----
+                        '.cm-panels': {backgroundColor: '#fff', color: '#24292e', borderColor: '#e8eaee', fontFamily: "'Segoe UI Variable Text', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"},
+                        '.cm-panels input, .cm-panels button': {borderRadius: '4px', borderColor: '#d4d7dd'},
+                        '.cm-searchMatch': {backgroundColor: 'rgba(53, 116, 240, 0.18)'},
+                        '.cm-searchMatch-selected': {backgroundColor: 'rgba(53, 116, 240, 0.35)'},
                     }),
                 ],
             }),
