@@ -1,6 +1,6 @@
 import {forwardRef, useCallback, useEffect, useImperativeHandle, useState} from 'react'
 import {Alert, Empty, Select, Space, Tabs, Table, Tag, Typography, App as AntApp} from 'antd'
-import {api, DataSource, errMsg, StmtResult} from '../api'
+import {api, DataSource, errMsg, StmtResult, writeClientLog} from '../api'
 import {buildSQL, SQLKind} from '../sqlTemplates'
 import SqlEditor from './SqlEditor'
 
@@ -118,7 +118,9 @@ const Workbench = forwardRef<WorkbenchHandle, Props>(function Workbench({dataSou
     const applyTemplate = useCallback((dsId: string, dbName: string, table: string, kind: SQLKind) => {
         setTarget(prev => prev && prev.dsId === dsId && prev.dbName === dbName ? prev : {dsId, dbName})
         const mysqlDialect = dataSources.find(d => d.id === dsId)?.type === 'mysql'
-        setDoc(buildSQL(kind, table, mysqlDialect))
+        const doc = buildSQL(kind, table, mysqlDialect)
+        setDoc(doc)
+        void writeClientLog(`[gen-sql] Workbench.applyTemplate 填入 kind=${kind} table=${table} mysql=${mysqlDialect} doc=${doc.split('\n')[0]}`)
     }, [dataSources])
 
     useImperativeHandle(ref, () => ({applyTemplate, runSQL}), [applyTemplate, runSQL])

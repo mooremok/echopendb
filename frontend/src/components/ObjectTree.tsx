@@ -294,6 +294,7 @@ const ObjectTree = memo(forwardRef<TreeHandle, Props>(function ObjectTree(
         if (action.startsWith('gen:')) {
             const m = n.meta
             if (m.kind === 'table' || m.kind === 'view') {
+                void writeClientLog(`[gen-sql] 菜单点击 kind=${action.slice(4)} ds=${m.dsId} db=${m.dbName} table=${m.tableName}`)
                 onGenSQL(m, action.slice(4) as SQLKind)
             }
             return

@@ -2,7 +2,7 @@ import {useCallback, useEffect, useRef, useState} from 'react'
 import type {CSSProperties, PointerEvent as ReactPointerEvent} from 'react'
 import {Alert, Button, Input, Layout, Modal, Space, Tabs, Tooltip, Typography, App as AntApp} from 'antd'
 import {MoonOutlined, SettingOutlined, SunOutlined} from '@ant-design/icons'
-import {api, errMsg, EventsOn, WindowMinimise, WindowToggleMaximise, Quit, WindowIsMaximised} from './api'
+import {api, errMsg, EventsOn, WindowMinimise, WindowToggleMaximise, Quit, WindowIsMaximised, writeClientLog} from './api'
 import type {DataSource} from './api'
 import {useTheme} from './theme'
 import type {SQLKind} from './sqlTemplates'
@@ -189,6 +189,7 @@ export default function App() {
 
     // 对象树右键「生成 SQL」→ 切到工作台页签、对齐目标下拉并填入模板
     const handleGenSQL = useCallback((t: TableTarget, kind: SQLKind) => {
+        void writeClientLog(`[gen-sql] App.handleGenSQL kind=${kind} ds=${t.dsId} db=${t.dbName} table=${t.tableName}`)
         setActiveTab('sql')
         workbenchRef.current?.applyTemplate(t.dsId, t.dbName, t.tableName, kind)
     }, [])
