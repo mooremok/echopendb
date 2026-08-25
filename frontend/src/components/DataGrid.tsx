@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import type {ComponentProps, MouseEvent as ReactMouseEvent} from 'react'
 import {Alert, App as AntApp, Button, Divider, Input, Modal, Space, Table, Tooltip, Typography, type TableProps} from 'antd'
-import {CheckOutlined, CloseOutlined, PlusOutlined, ReloadOutlined} from '@ant-design/icons'
+import {CheckOutlined, CloseOutlined, CompressOutlined, ExpandOutlined, PlusOutlined, ReloadOutlined} from '@ant-design/icons'
 import {api, ddl, errMsg} from '../api'
 import {quoteIdent} from '../sqlTemplates'
 
@@ -80,6 +80,8 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
     // 正在编辑的单元格（模态窗）：rows 的行下标 + 列下标；editVal 为 null 表示本次要写成 NULL
     const [editing, setEditing] = useState<{ri: number, ci: number} | null>(null)
     const [editVal, setEditVal] = useState<string | null>(null)
+    // 编辑窗最大化（长文本编辑用），每次打开新单元格都回到普通大小
+    const [editMax, setEditMax] = useState(false)
     // 单元格右键菜单：屏幕坐标 + 目标单元格
     const [ctxMenu, setCtxMenu] = useState<{x: number, y: number, ri: number, ci: number} | null>(null)
     const ridSeq = useRef(0)
@@ -222,6 +224,7 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
         }
         const v = rows[ri]?.[ci]
         setEditVal(v == null ? '' : String(v))
+        setEditMax(false)
         setEditing({ri, ci})
     }
 
@@ -546,10 +549,25 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
             )}
             <Modal
                 open={editing !== null}
-                title={editing ? `编辑 ${tableName} · ${columns[editing.ci]}` : ''}
+                title={editing ? (
+                    <div style={{display: 'flex', alignItems: 'center', paddingRight: 28}}>
+                        <span style={{flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'}}>
+                            编辑 {tableName} · {columns[editing.ci]}
+                        </span>
+                        <Button
+                            type="text"
+                            size="small"
+                            icon={editMax ? <CompressOutlined/> : <ExpandOutlined/>}
+                            title={editMax ? '还原窗口大小' : '最大化窗口'}
+                            onClick={() => setEditMax(m => !m)}
+                        />
+                    </div>
+                ) : ''}
                 okText="保存"
                 cancelText="取消"
-                width={760}
+                width={editMax ? 'calc(100vw - 24px)' : 760}
+                style={editMax ? {top: 12} : undefined}
+                styles={editMax ? {body: {height: 'calc(100vh - 176px)', display: 'flex', flexDirection: 'column'}} : undefined}
                 onOk={() => void saveCellEdit()}
                 onCancel={() => setEditing(null)}
             >
@@ -566,8 +584,8 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
                 )}
                 <Input.TextArea
                     autoFocus
-                    autoSize={{minRows: 9, maxRows: 20}}
-                    style={{fontFamily: 'var(--mono)'}}
+                    autoSize={editMax ? false : {minRows: 9, maxRows: 20}}
+                    style={{fontFamily: 'var(--mono)', ...(editMax ? {flex: 1, resize: 'none'} : {})}}
                     value={editVal ?? ''}
                     disabled={editVal === null}
                     placeholder={editVal === null ? '保存后将写入 NULL' : '输入新值'}
