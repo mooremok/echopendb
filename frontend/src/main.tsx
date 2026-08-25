@@ -24,17 +24,19 @@ const FONT_UI = "'Inter', 'Segoe UI Variable Text', -apple-system, 'Segoe UI', B
 
 const surface = {
     dark: {
+        accent: '#3B82F6',
         text: '#FFFFFF', text2: '#A3A09A', text3: '#6F6B64',
         border: 'rgba(255, 255, 255, 0.14)', border2: 'rgba(255, 255, 255, 0.08)',
         layout: '#161616', container: '#201E1B',
-        controlOutline: 'rgba(91, 124, 245, 0.16)',
+        controlOutline: 'rgba(59, 130, 246, 0.16)',
         boxShadowSecondary: '0 0 0 1px rgba(255, 255, 255, 0.08), 0 8px 28px rgba(0, 0, 0, 0.45)',
         tableHeaderBg: '#171513', tableHeaderColor: '#A3A09A', tableBorder: 'rgba(255, 255, 255, 0.06)',
         rowHoverBg: 'rgba(255, 255, 255, 0.05)',
         treeHoverBg: 'rgba(255, 255, 255, 0.05)', treeSelectedBg: '#414141',
-        menuSelectedBg: 'rgba(91, 124, 245, 0.20)',
+        menuSelectedBg: 'rgba(59, 130, 246, 0.20)',
     },
     light: {
+        accent: '#5B7CF5',
         text: '#1B1A17', text2: '#5A5751', text3: '#8E8A83',
         border: 'rgba(0, 0, 0, 0.16)', border2: 'rgba(0, 0, 0, 0.09)',
         layout: '#FAF9F7', container: '#FFFFFF',
@@ -52,9 +54,9 @@ function deskTheme(mode: 'dark' | 'light'): ThemeConfig {
     return {
         algorithm: mode === 'dark' ? theme.darkAlgorithm : theme.defaultAlgorithm,
         token: {
-            colorPrimary: '#5B7CF5',
-            colorInfo: '#5B7CF5',
-            colorLink: '#5B7CF5',
+            colorPrimary: s.accent,
+            colorInfo: s.accent,
+            colorLink: s.accent,
             colorSuccess: '#3FB68B',
             colorWarning: '#E0B455',
             colorError: '#E5655E',
