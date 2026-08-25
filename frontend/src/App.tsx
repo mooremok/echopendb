@@ -40,7 +40,7 @@ export default function App() {
     const [loadError, setLoadError] = useState<string | null>(null)
     const [modalOpen, setModalOpen] = useState(false)
     const [editing, setEditing] = useState<DataSource | null>(null)
-    const [siderWidth, setSiderWidth] = useState(() => loadPaneWidth('siderWidth', 220, 560, 320))
+    const [siderWidth, setSiderWidth] = useState(() => loadPaneWidth('siderWidth', 220, 560, 250))
     const [aiWidth, setAiWidth] = useState(() => loadPaneWidth('aiWidth', 280, 640, 320))
     const [tableTabs, setTableTabs] = useState<TableTab[]>([])
     const [activeTab, setActiveTab] = useState('sql')
