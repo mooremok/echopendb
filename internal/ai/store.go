@@ -52,6 +52,25 @@ type skillsFile struct {
 	Items   []Skill `json:"items"`
 }
 
+// ChatMessage 持久化的一条聊天消息（只存稳定内容；流式中的空占位、临时错误不落盘）
+type ChatMessage struct {
+	Role      string `json:"role"` // user / assistant
+	Content   string `json:"content"`
+	Reasoning string `json:"reasoning,omitempty"`
+}
+
+// ChatState 聊天面板状态：聊天记录 + 上次选中的表上下文，重启后恢复
+type ChatState struct {
+	Messages []ChatMessage `json:"messages"`
+	Tables   []string      `json:"tables"`
+}
+
+type chatFile struct {
+	Version  int           `json:"version"`
+	Messages []ChatMessage `json:"messages"`
+	Tables   []string      `json:"tables"`
+}
+
 func NewStore(dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("创建配置目录失败: %w", err)
@@ -224,4 +243,44 @@ func (s *Store) readSkillsLocked(path string) ([]Skill, error) {
 		f.Items = []Skill{}
 	}
 	return f.Items, nil
+}
+
+// ChatState 聊天记录与表上下文（文件不存在 = 尚无历史，返回空态）
+func (s *Store) ChatState() (ChatState, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := os.ReadFile(filepath.Join(s.dir, "chat.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return ChatState{}, nil
+	}
+	if err != nil {
+		return ChatState{}, fmt.Errorf("读取聊天记录失败: %w", err)
+	}
+	var f chatFile
+	if err := json.Unmarshal(b, &f); err != nil {
+		return ChatState{}, fmt.Errorf("解析聊天记录失败: %w", err)
+	}
+	if f.Messages == nil {
+		f.Messages = []ChatMessage{}
+	}
+	if f.Tables == nil {
+		f.Tables = []string{}
+	}
+	return ChatState{Messages: f.Messages, Tables: f.Tables}, nil
+}
+
+// SaveChatState 覆盖保存聊天记录与表上下文；role 只接受 user / assistant
+func (s *Store) SaveChatState(st ChatState) error {
+	for _, m := range st.Messages {
+		if m.Role != "user" && m.Role != "assistant" {
+			return fmt.Errorf("消息 role 非法: %q", m.Role)
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return writeJSON(filepath.Join(s.dir, "chat.json"), chatFile{
+		Version:  1,
+		Messages: st.Messages,
+		Tables:   st.Tables,
+	})
 }

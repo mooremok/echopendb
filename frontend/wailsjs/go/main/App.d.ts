@@ -22,6 +22,8 @@ export function DeleteSkill(arg1:string):Promise<void>;
 
 export function ExecuteSQL(arg1:string,arg2:string,arg3:string):Promise<Array<sqlrun.StmtResult>>;
 
+export function GetAiChatState():Promise<ai.ChatState>;
+
 export function GetAiSettings():Promise<ai.Settings>;
 
 export function GetTableDDL(arg1:string,arg2:string,arg3:string):Promise<string>;
@@ -43,6 +45,8 @@ export function ListTableColumns(arg1:string,arg2:string):Promise<Record<string,
 export function ListTables(arg1:string,arg2:string):Promise<Array<meta.TableInfo>>;
 
 export function PickSQLiteFile():Promise<string>;
+
+export function SaveAiChatState(arg1:ai.ChatState):Promise<void>;
 
 export function SaveAiSettings(arg1:ai.Settings,arg2:string):Promise<void>;
 

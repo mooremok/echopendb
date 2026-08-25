@@ -91,3 +91,45 @@ func TestSkillsCRUD(t *testing.T) {
 		t.Fatal("删除不存在的技能应报错")
 	}
 }
+
+func TestChatStateRoundtrip(t *testing.T) {
+	s := newTestStore(t)
+	st, err := s.ChatState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Messages) != 0 || len(st.Tables) != 0 {
+		t.Fatalf("未保存过时应为空态，got %+v", st)
+	}
+
+	want := ChatState{
+		Messages: []ChatMessage{
+			{Role: "user", Content: "这两张表怎么关联？"},
+			{Role: "assistant", Content: "用 order_id 关联。", Reasoning: "先看 DDL"},
+		},
+		Tables: []string{"orders", "order_items"},
+	}
+	if err := s.SaveChatState(want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.ChatState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Messages) != 2 || got.Messages[1] != want.Messages[1] || len(got.Tables) != 2 || got.Tables[0] != "orders" {
+		t.Fatalf("往返不一致，got %+v", got)
+	}
+
+	// 非法 role 必须显式拒绝，且不落盘
+	bad := ChatState{Messages: []ChatMessage{{Role: "system", Content: "x"}}}
+	if err := s.SaveChatState(bad); err == nil {
+		t.Fatal("role=system 应报错")
+	}
+	got, err = s.ChatState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Messages) != 2 {
+		t.Fatalf("被拒绝的保存不应影响已存内容，got %+v", got)
+	}
+}

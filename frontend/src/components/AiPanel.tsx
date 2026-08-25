@@ -45,6 +45,7 @@ export default function AiPanel({target, onRunSQL}: {target: AiTarget | null, on
     const [streaming, setStreaming] = useState(false)
     const cidRef = useRef('')
     const assistantIdRef = useRef('')
+    const chatLoadedRef = useRef(false)
     const ddlCache = useRef(new Map<string, string>())
     const listRef = useRef<HTMLDivElement>(null)
 
@@ -52,6 +53,35 @@ export default function AiPanel({target, onRunSQL}: {target: AiTarget | null, on
         api.getAiSettings().then(setSettings).catch(e => message.error(errMsg(e)))
         api.listSkills().then(setSkills).catch(e => message.error(errMsg(e)))
     }
+
+    // 启动即载入设置/技能：上次所选渠道、模型自动带出（此前只在设置弹窗关闭后才刷新）
+    useEffect(() => {
+        if (!(window as unknown as {runtime?: unknown}).runtime) return // 浏览器直开无 wails 桥
+        refresh()
+        // 启动恢复：上次聊天记录与所选表上下文
+        api.getAiChatState().then(st => {
+            chatLoadedRef.current = true
+            if (st.messages.length > 0) {
+                // role 的 user/assistant 约束由后端保存时校验，这里直接按约定收窄
+                setMsgs(st.messages.map(m => ({
+                    id: crypto.randomUUID(), role: m.role as ChatMsg['role'],
+                    content: m.content, reasoning: m.reasoning,
+                })))
+            }
+            if (st.tables.length > 0) setSelected(st.tables)
+        }).catch(e => message.error(errMsg(e)))
+    }, [])
+
+    // 落盘：非流式状态下记录/选表有变化就写。流式中每个增量都会改 msgs，写盘留到流结束；
+    // 载入完成前不写，避免把刚读出的历史用空态覆盖掉
+    useEffect(() => {
+        if (!chatLoadedRef.current || streaming) return
+        api.saveAiChatState(new ai.ChatState({
+            messages: msgs.filter(m => m.content !== '' || m.reasoning !== undefined)
+                .map(m => ({role: m.role, content: m.content, reasoning: m.reasoning})),
+            tables: selected,
+        })).catch(e => message.error(errMsg(e)))
+    }, [msgs, selected, streaming])
 
     // 流式增量按 cid 路由到本轮的助手消息
     useEffect(() => {

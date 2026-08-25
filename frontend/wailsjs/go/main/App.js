@@ -34,6 +34,10 @@ export function ExecuteSQL(arg1, arg2, arg3) {
   return window['go']['main']['App']['ExecuteSQL'](arg1, arg2, arg3);
 }
 
+export function GetAiChatState() {
+  return window['go']['main']['App']['GetAiChatState']();
+}
+
 export function GetAiSettings() {
   return window['go']['main']['App']['GetAiSettings']();
 }
@@ -76,6 +80,10 @@ export function ListTables(arg1, arg2) {
 
 export function PickSQLiteFile() {
   return window['go']['main']['App']['PickSQLiteFile']();
+}
+
+export function SaveAiChatState(arg1) {
+  return window['go']['main']['App']['SaveAiChatState'](arg1);
 }
 
 export function SaveAiSettings(arg1, arg2) {

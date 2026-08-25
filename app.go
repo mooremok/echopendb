@@ -397,6 +397,24 @@ func (a *App) DeleteSkill(id string) error {
 	return st.DeleteSkill(id)
 }
 
+// GetAiChatState 上次的聊天记录与选中的表上下文（重启恢复）
+func (a *App) GetAiChatState() (ai.ChatState, error) {
+	st, err := a.ensureAiStore()
+	if err != nil {
+		return ai.ChatState{}, err
+	}
+	return st.ChatState()
+}
+
+// SaveAiChatState 覆盖保存聊天记录与表上下文（前端在流结束/改选表/清空时调用）
+func (a *App) SaveAiChatState(s ai.ChatState) error {
+	st, err := a.ensureAiStore()
+	if err != nil {
+		return err
+	}
+	return st.SaveChatState(s)
+}
+
 // GetTableDDL 单表建表语句，AI 上下文注入用
 func (a *App) GetTableDDL(dsID, dbName, tableName string) (string, error) {
 	conn, ds, err := a.getConn(dsID, "")
