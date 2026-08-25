@@ -6,8 +6,16 @@ import {basicSetup} from 'codemirror'
 import {ifNotIn} from '@codemirror/autocomplete'
 import type {Completion, CompletionContext, CompletionResult} from '@codemirror/autocomplete'
 import {MySQL, SQLite, sql} from '@codemirror/lang-sql'
+import {classHighlighter} from '@lezer/highlight'
+import {syntaxHighlighting} from '@codemirror/language'
 import {Button, Typography} from 'antd'
 import {CaretRightOutlined} from '@ant-design/icons'
+
+// 语法高亮走 classHighlighter：只给 token 挂稳定的 tok-* 类、不上色，
+// 颜色全部由 style.css 的 --tok-* 令牌控制（随主题切换）。
+// basicSetup 自带的 defaultHighlightStyle 是 fallback 档，被这个非 fallback 高亮器顶掉；
+// 若不替换，DOM 里不会出现 tok-* 类，样式表里的语法色一行都不会命中。
+const syntax = syntaxHighlighting(classHighlighter)
 
 interface Props {
     value: string
@@ -125,6 +133,7 @@ export default function SqlEditor({value, onChange, mysql, running, onRun, schem
                 extensions: [
                     basicSetup,
                     keymap.of([indentWithTab]),
+                    syntax,
                     // basicSetup 的默认键位表把 Mod-Enter 绑成插入空行，必须用 Prec.high 压过它
                     Prec.high(keymap.of([{
                         key: 'Mod-Enter',
