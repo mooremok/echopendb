@@ -156,12 +156,15 @@ const ObjectTree = memo(forwardRef<TreeHandle, Props>(function ObjectTree(
     const [menuState, setMenuState] = useState<{x: number; y: number; node: ObjNode} | null>(null)
 
     // 右键菜单是受控 Dropdown + trigger=[]，这种组合 rc-dropdown 不注册外部点击监听，
-    // 点菜单外不会触发 onOpenChange(false)，这里自己补上
+    // 点菜单外不会触发 onOpenChange(false)，这里自己补上。
+    // 判断「点在菜单内」必须同时匹配子菜单弹层（.ant-dropdown-menu-submenu-popup 是独立
+    // portal，不在 .ant-dropdown 里）——之前只匹配后者，点子菜单项（如生成 SQL）的 mousedown
+    // 先把菜单关了，click 落在已卸载元素上，onClick 永远不触发（表现为子菜单项全部无效）
     useEffect(() => {
         if (menuState === null) return
         const onDown = (e: globalThis.MouseEvent) => {
             const t = e.target as HTMLElement | null
-            if (t && t.closest('.ant-dropdown')) return // 点在菜单内（子菜单等）不关
+            if (t && t.closest('.ant-dropdown, .ant-dropdown-menu-submenu-popup')) return
             setMenuState(null)
         }
         document.addEventListener('mousedown', onDown)
