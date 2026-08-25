@@ -39,6 +39,9 @@ const surface = {
         rowHoverBg: 'rgba(255, 255, 255, 0.05)',
         treeHoverBg: 'rgba(255, 255, 255, 0.05)', treeSelectedBg: '#414141',
         menuSelectedBg: 'rgba(255, 255, 255, 0.14)',
+        // Tooltip 是反色部件：不能用白色主色派生（会变成白底墨字的浅泡），
+        // 选中面档位的深灰底 + 白字，比弹层再亮一档、浮在最上层
+        tipBg: '#414141', tipText: '#FFFFFF',
     },
     light: {
         accent: '#5B7CF5',
@@ -52,6 +55,8 @@ const surface = {
         rowHoverBg: 'rgba(0, 0, 0, 0.035)',
         treeHoverBg: 'rgba(0, 0, 0, 0.045)', treeSelectedBg: 'rgba(91, 124, 245, 0.12)',
         menuSelectedBg: 'rgba(91, 124, 245, 0.10)',
+        // 亮色 Tooltip 维持 antd 默认（深底白字），显式写出来与暗色对称
+        tipBg: 'rgba(0, 0, 0, 0.85)', tipText: '#FFFFFF',
     },
 }
 
@@ -113,6 +118,8 @@ function deskTheme(mode: 'dark' | 'light'): ThemeConfig {
             },
             Button: {fontWeight: 500, primaryShadow: 'none', defaultShadow: 'none', dangerShadow: 'none'},
             Modal: {titleFontSize: 14, contentBg: s.container}, // 模态窗钉在容器色，弹层（elevated）在其上才分得出层次
+            // Tooltip 底色/文字默认从主色派生（暗色=白主色 → 白底墨字浅泡），组件级钉死
+            Tooltip: {colorBgSpotlight: s.tipBg, colorTextLightSolid: s.tipText},
         },
     }
 }
