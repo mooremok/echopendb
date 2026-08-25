@@ -1,7 +1,7 @@
 import {isValidElement, useEffect, useRef, useState} from 'react'
 import type {ReactNode} from 'react'
 import {Alert, App as AntApp, Button, Empty, Input, Select, Spin, Tooltip, Typography} from 'antd'
-import {ClearOutlined, ArrowUpOutlined, RobotOutlined, RightOutlined, StopOutlined} from '@ant-design/icons'
+import {ClearOutlined, ArrowUpOutlined, RobotOutlined, RightOutlined} from '@ant-design/icons'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {api, errMsg, ai, EventsOn, AiConfig, AiSkill} from '../api'
@@ -346,16 +346,16 @@ export default function AiPanel({target, onRunSQL}: {
                             onChange={m => void pickModel(m)}
                         />
                         <div style={{flex: 1}}/>
-                        {streaming ? (
-                            <Tooltip title="停止">
-                                <Button danger type="primary" icon={<StopOutlined/>} onClick={stop}/>
-                            </Tooltip>
-                        ) : (
-                            <Tooltip title={ready ? '发送' : '请先选择模型'}>
-                                <Button type="primary" icon={<ArrowUpOutlined/>}
-                                        disabled={!ready || !input.trim()} onClick={() => void send()}/>
-                            </Tooltip>
-                        )}
+                        {/* 图标恒为向上箭头（流式中点击=停止），状态色见 .ai-send 的 CSS */}
+                        <Tooltip title={streaming ? '停止' : ready ? '发送' : '请先选择模型'}>
+                            <Button
+                                type="primary"
+                                className={'ai-send' + (streaming ? ' ai-send-busy' : '')}
+                                icon={<ArrowUpOutlined/>}
+                                disabled={!streaming && (!ready || !input.trim())}
+                                onClick={() => (streaming ? stop() : void send())}
+                            />
+                        </Tooltip>
                     </div>
                 </div>
             </div>

@@ -11,15 +11,22 @@ html, body, #root {
    暗色靠表面逐层变亮表达层级；单一强调色；四档动效时长 + 自定义缓动 ===== */
 :root {
   color-scheme: dark;
-  --bg-canvas: #111010;
-  --bg-panel: #191716;
+  --bg-canvas: #161616;
+  --bg-panel: #2b2b2b;
   --bg-card: #201E1B;
   --bg-inset: #171513;
+  /* 输入面/选中面/禁用面/发送键状态色（暗色规范灰阶：
+     输入 #2b2b2b、侧栏选中 #414141、选中但禁用 #3c332c、禁用前景 #959595） */
+  --bg-input: #2b2b2b;
+  --bg-input-off: #3c332c;
+  --bg-sel: #414141;
+  --send-off: #959595;
+  --send-busy: rgba(0, 0, 0, .55);
   --bg-hover: rgba(255, 255, 255, .05);
   --bg-active: rgba(255, 255, 255, .09);
   --border: rgba(255, 255, 255, .08);
   --border-strong: rgba(255, 255, 255, .14);
-  --text-1: #ECEAE6;
+  --text-1: #FFFFFF;
   --text-2: #A3A09A;
   --text-3: #6F6B64;
   --accent: #5B7CF5;
@@ -66,6 +73,11 @@ html, body, #root {
   --bg-panel: #FFFFFF;
   --bg-card: #FFFFFF;
   --bg-inset: #F5F3EF;
+  --bg-input: #FFFFFF;
+  --bg-input-off: #F2F0ED;
+  --bg-sel: rgba(0, 0, 0, .08);
+  --send-off: #959595;
+  --send-busy: rgba(0, 0, 0, .55);
   --bg-hover: rgba(0, 0, 0, .045);
   --bg-active: rgba(0, 0, 0, .08);
   --border: rgba(0, 0, 0, .09);
@@ -355,7 +367,7 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; }
    聚焦不换任何样式——光标本身就是焦点指示，卡片描边保持静止；
    卡内输入/下拉也不画 antd 聚焦光圈，否则与卡片描边叠出多层框 */
 .ai-composer {
-  background: var(--bg-card);
+  background: var(--bg-input);
   border: 1px solid var(--border-strong);
   border-radius: var(--r-md);
 }
@@ -366,6 +378,23 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; }
   box-shadow: none !important;
   outline: none !important;
 }
+
+/* ---- 输入面：antd 输入框/下拉选择统一走输入令牌，禁用态换禁用面 ---- */
+body .ant-input { background-color: var(--bg-input); }
+body .ant-input:disabled,
+body .ant-input-disabled { background-color: var(--bg-input-off); }
+body .ant-select:not(.ant-select-disabled) .ant-select-selector { background-color: var(--bg-input); }
+body .ant-select-disabled .ant-select-selector { background-color: var(--bg-input-off); }
+
+/* ---- 发送键：任何状态都用同一个向上箭头（约定不换停止图标），状态只换箭头颜色——
+   可发送=白、生成中=压深、不可发送=禁用灰 #959595（不用红色），禁用底色融进输入卡 ---- */
+body .ai-send.ant-btn-primary:disabled,
+body .ai-send.ant-btn-primary.ant-btn-disabled {
+  background: transparent;
+  border-color: transparent;
+  color: var(--send-off);
+}
+body .ai-send.ai-send-busy.ant-btn-primary { color: var(--send-busy); }
 
 /* ---- AI 设置页：左侧供应商列表（原生 button 重置样式，靠令牌配色） ---- */
 .ai-prv-list {
@@ -395,7 +424,7 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; }
     transition: background var(--dur-1) var(--ease-out);
 }
 .ai-prv:hover { background: var(--bg-hover); }
-.ai-prv-on { background: var(--bg-active); }
+.ai-prv-on { background: var(--bg-sel); }
 .ai-prv-name { grid-area: name; font-weight: 600; font-size: 13px; }
 .ai-prv-sub { grid-area: sub; color: var(--text-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ai-prv-flag { grid-area: flag; }

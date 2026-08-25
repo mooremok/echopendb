@@ -24,14 +24,14 @@ const FONT_UI = "'Inter', 'Segoe UI Variable Text', -apple-system, 'Segoe UI', B
 
 const surface = {
     dark: {
-        text: '#ECEAE6', text2: '#A3A09A', text3: '#6F6B64',
+        text: '#FFFFFF', text2: '#A3A09A', text3: '#6F6B64',
         border: 'rgba(255, 255, 255, 0.14)', border2: 'rgba(255, 255, 255, 0.08)',
-        layout: '#111010', container: '#201E1B',
+        layout: '#161616', container: '#201E1B',
         controlOutline: 'rgba(91, 124, 245, 0.16)',
         boxShadowSecondary: '0 0 0 1px rgba(255, 255, 255, 0.08), 0 8px 28px rgba(0, 0, 0, 0.45)',
         tableHeaderBg: '#171513', tableHeaderColor: '#A3A09A', tableBorder: 'rgba(255, 255, 255, 0.06)',
         rowHoverBg: 'rgba(255, 255, 255, 0.05)',
-        treeHoverBg: 'rgba(255, 255, 255, 0.05)', treeSelectedBg: 'rgba(91, 124, 245, 0.20)',
+        treeHoverBg: 'rgba(255, 255, 255, 0.05)', treeSelectedBg: '#414141',
         menuSelectedBg: 'rgba(91, 124, 245, 0.20)',
     },
     light: {
