@@ -271,8 +271,9 @@ export default function App() {
             ? {...wbTarget, tableName: null, mysql: mysqlOf(wbTarget.dsId)}
             : null
 
+    // antd Layout 默认纵向排列，横向三栏原本靠 Sider 注册触发 has-sider 切换；换普通 aside 后需显式 row
     return (
-        <Layout style={{height: '100vh'}}>
+        <Layout style={{height: '100vh', flexDirection: 'row'}}>
             <aside ref={leftPaneRef} style={{
                 width: siderWidth, flex: 'none', position: 'relative',
                 background: '#fff', borderRight: '1px solid var(--hairline)',
