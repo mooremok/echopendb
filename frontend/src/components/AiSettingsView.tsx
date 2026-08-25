@@ -158,7 +158,8 @@ export default function AiSettingsView() {
         }
         try {
             const saved = await api.saveSkill(new AiSkill({
-                id: editId ?? '', name: editName.trim(), content: editContent.trim(), updatedAt: '',
+                // 时间字段不传：后端 SaveSkill 自己填（空字符串过 JSON 桥会炸 time.Time 的解析）
+                id: editId ?? '', name: editName.trim(), content: editContent.trim(),
             }))
             setSkills(prev => {
                 const found = prev.some(x => x.id === saved.id)

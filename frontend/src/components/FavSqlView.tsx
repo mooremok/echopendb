@@ -134,9 +134,9 @@ export function FavEditModal({open, fav, onCancel, onSaved}: {
             return
         }
         try {
+            // 时间字段不传：后端 Save 自己填（空字符串过 JSON 桥会炸 time.Time 的解析）
             await api.saveSqlFav(new SqlFav({
                 id: fav.id, name: name.trim(), sql, db: db.trim(), tables, mysql,
-                createdAt: fav.createdAt, updatedAt: '',
             }))
             message.success(fav.id ? '已保存' : '已收藏')
             onSaved?.()
