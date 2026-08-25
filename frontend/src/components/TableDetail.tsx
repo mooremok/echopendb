@@ -140,7 +140,8 @@ export default function TableDetail({dsId, dbName, tableName, mysql, isView, vie
                         key: 'data', label: '数据',
                         children: (
                             <DataGrid dsId={dsId} dbName={dbName} tableName={tableName} mysql={mysql}
-                                      pkCols={info.columns.filter(c => c.key === 'PRI').map(c => c.name)}/>
+                                      pkCols={info.columns.filter(c => c.key === 'PRI').map(c => c.name)}
+                                      colTypes={Object.fromEntries(info.columns.map(c => [c.name, c.type]))}/>
                         ),
                     },
                 ]}

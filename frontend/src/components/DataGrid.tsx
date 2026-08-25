@@ -1,9 +1,13 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import type {ComponentProps, MouseEvent as ReactMouseEvent} from 'react'
-import {Alert, App as AntApp, Button, Divider, Input, Modal, Space, Table, Tooltip, Typography, type TableProps} from 'antd'
+import {Alert, App as AntApp, Button, DatePicker, Divider, Input, InputNumber, Modal, Select, Space, Switch, Table, TimePicker, Tooltip, Typography, type TableProps} from 'antd'
 import {CheckOutlined, CloseOutlined, CompressOutlined, ExpandOutlined, PlusOutlined, ReloadOutlined} from '@ant-design/icons'
+import dayjs from 'dayjs'
+import customParseFormat from 'dayjs/plugin/customParseFormat'
 import {api, ddl, errMsg} from '../api'
 import {quoteIdent} from '../sqlTemplates'
+
+dayjs.extend(customParseFormat)
 
 // 列宽下限：再窄数字/图标就完全不可见了
 const COL_MIN_W = 20
@@ -40,6 +44,7 @@ interface Props {
     tableName: string
     mysql: boolean
     pkCols: string[] // 主键列名；空 = 无主键（或视图）。改值/删行需要主键定位，新增行不需要
+    colTypes: Record<string, string> // 列名 → 列类型（MySQL COLUMN_TYPE / SQLite 声明类型），编辑器分派用
 }
 
 interface OrderState {
@@ -59,11 +64,57 @@ interface GridRec {
     row?: NewRow
 }
 
-// 表数据页：双击/右键单元格在模态窗中改值（保存时弹确认框展示 SQL 后执行），新增一行按钮在
+// 结果集单元格值 → 字符串（null 保持 null，表示 SQL NULL）
+const cellStr = (v: unknown): string | null => v == null ? null : String(v)
+
+// —— 单元格编辑器分派：列类型 → 编辑组件 ——
+
+interface EditorSpec {
+    kind: 'text' | 'enum' | 'set' | 'date' | 'datetime' | 'time' | 'number' | 'bool'
+    options?: string[] // enum/set 的候选值（MySQL COLUMN_TYPE 括号里的值列表）
+    fmt?: string // 日期时间列的解析/输出格式（与库内存储格式一致）
+}
+
+const NUM_BASES = new Set(['tinyint', 'smallint', 'mediumint', 'int', 'integer', 'bigint',
+    'decimal', 'numeric', 'float', 'double', 'real', 'bit', 'year'])
+const NUM_RE = /^[+-]?(\d+(\.\d+)?|\.\d+)([eE][+-]?\d+)?$/
+
+// MySQL COLUMN_TYPE（enum('a','b') 自带值列表）或 SQLite 声明类型 → 编辑器。
+// 原值和组件互转不了（零日期、超大 TIME、NUMERIC 列存了文本、tinyint(1) 存了 2）
+// 一律退回文本域：宁可朴素编辑，也不让组件悄悄改写用户数据。
+function pickEditor(dbType: string | undefined, cur: string | null): EditorSpec {
+    const t = (dbType ?? '').trim().toLowerCase()
+    const base = t.split(/[\s(]/)[0] // 丢掉 unsigned/zerofill 修饰与括号参数，取类型主体
+    const args = /\(([^)]*)\)/.exec(t)?.[1] ?? ''
+    if (base === 'enum' || base === 'set') {
+        const options: string[] = []
+        const re = /'((?:[^']|'')*)'/g
+        let m: RegExpExecArray | null
+        while ((m = re.exec(args))) options.push(m[1].replace(/''/g, "'"))
+        if (options.length > 0) return {kind: base, options}
+    }
+    if (base === 'timestamp' || base === 'datetime' || base === 'date' || base === 'time') {
+        const kind = base === 'timestamp' ? 'datetime' : base
+        const fmt = kind === 'date' ? 'YYYY-MM-DD' : kind === 'time' ? 'HH:mm:ss' : 'YYYY-MM-DD HH:mm:ss'
+        // 严格解析：零日期、带残秒、超大 TIME 等格式不符的值进不了时间组件
+        if (cur === null || cur === '' || dayjs(cur, fmt, true).isValid()) return {kind, fmt}
+        return {kind: 'text'}
+    }
+    if (base === 'bool' || base === 'boolean' || (base === 'tinyint' && args === '1') || (base === 'bit' && args === '1')) {
+        return cur === null || cur === '' || cur === '0' || cur === '1' ? {kind: 'bool'} : {kind: 'number'}
+    }
+    if (NUM_BASES.has(base)) {
+        return cur === null || cur === '' || NUM_RE.test(cur) ? {kind: 'number'} : {kind: 'text'}
+    }
+    return {kind: 'text'}
+}
+
+// 表数据页：双击/右键单元格在居中模态窗中改值，编辑控件按列类型分派（文本域/日期时间/
+// 枚举下拉/数字/布尔，见 pickEditor），保存时弹确认框展示 SQL 后执行；新增一行按钮在
 // 列表末尾追加草稿行，勾选行删除（确认后立即执行）。列宽按内容自适应、单列封顶、总宽不超
 // 视口（可拖拽微调，总宽恒定）。SQL 由 Go 按主键生成；查询复用 ExecuteSQL 拼 LIMIT/OFFSET，
 // 过滤条件是原样拼进 WHERE 的 SQL 片段（桌面工具惯例）。
-export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props) {
+export default function DataGrid({dsId, dbName, tableName, mysql, pkCols, colTypes}: Props) {
     const {message, modal} = AntApp.useApp()
     const [page, setPage] = useState(1)
     const [pageSize, setPageSize] = useState(50)
@@ -232,8 +283,7 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
             message.info('该表没有主键（或是视图），无法定位行，不能改值')
             return
         }
-        const v = rows[ri]?.[ci]
-        setEditVal(v == null ? '' : String(v))
+        setEditVal(cellStr(rows[ri]?.[ci]) ?? '')
         setEditMax(false)
         setEditing({ri, ci})
     }
@@ -242,8 +292,7 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
     async function saveCellEdit() {
         if (!editing) return
         const {ri, ci} = editing
-        const orig = rows[ri]?.[ci]
-        const origNorm = orig == null ? null : String(orig)
+        const origNorm = cellStr(rows[ri]?.[ci])
         // 原 NULL 且留空 = 保持 NULL 不动，不产生语句
         const commitVal = editVal === '' && origNorm === null ? null : editVal
         if (commitVal === origNorm) {
@@ -255,7 +304,7 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
             message.error('查询结果里缺少主键列，无法定位行')
             return
         }
-        const keys = pkIdx.map(i => mkCell(columns[i], rows[ri][i] == null ? null : String(rows[ri][i])))
+        const keys = pkIdx.map(i => mkCell(columns[i], cellStr(rows[ri][i])))
         let stmts: string[]
         try {
             stmts = await api.buildDataChanges(dsId, tableName, new ddl.DataChanges({
@@ -355,7 +404,7 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
             return
         }
         const deletes = serverRi.map(ri => new ddl.KeyChange({
-            keys: pkIdx.map(i => mkCell(columns[i], rows[ri][i] == null ? null : String(rows[ri][i]))),
+            keys: pkIdx.map(i => mkCell(columns[i], cellStr(rows[ri][i]))),
         }))
         let stmts: string[]
         try {
@@ -465,6 +514,10 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
         ...newRows.map(r => ({key: `n${r.rid}`, row: r})),
     ]
     const selCount = selected.length
+    // 当前编辑单元格的编辑器规格：列类型 + 原值可否与组件互转共同决定
+    const editor = editing !== null
+        ? pickEditor(colTypes[columns[editing.ci]], cellStr(rows[editing.ri]?.[editing.ci]))
+        : null
 
     return (
         <div style={{height: '100%', display: 'flex', flexDirection: 'column', gap: 8}}>
@@ -568,43 +621,101 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols}: Props
                         <span style={{flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'}}>
                             编辑 {tableName} · {columns[editing.ci]}
                         </span>
-                        <Button
-                            type="text"
-                            size="small"
-                            icon={editMax ? <CompressOutlined/> : <ExpandOutlined/>}
-                            title={editMax ? '还原窗口大小' : '最大化窗口'}
-                            onClick={() => setEditMax(m => !m)}
-                        />
+                        {editor?.kind === 'text' && (
+                            <Button
+                                type="text"
+                                size="small"
+                                icon={editMax ? <CompressOutlined/> : <ExpandOutlined/>}
+                                title={editMax ? '还原窗口大小' : '最大化窗口'}
+                                onClick={() => setEditMax(m => !m)}
+                            />
+                        )}
                     </div>
                 ) : ''}
                 okText="保存"
                 cancelText="取消"
-                width={editMax ? 'calc(100vw - 24px)' : 760}
+                centered={!(editor?.kind === 'text' && editMax)} // 平时屏幕居中；文本编辑最大化时贴顶
+                width={editor?.kind === 'text' ? (editMax ? 'calc(100vw - 24px)' : 760) : 420}
                 style={editMax ? {top: 12} : undefined}
                 styles={editMax ? {body: {height: 'calc(100vh - 176px)', display: 'flex', flexDirection: 'column'}} : undefined}
                 onOk={() => void saveCellEdit()}
                 onCancel={() => setEditing(null)}
             >
-                {editing && (
-                    <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6}}>
-                        <Typography.Text type="secondary" style={{fontSize: 12}} ellipsis>
-                            原值：{rows[editing.ri]?.[editing.ci] == null ? 'NULL' : String(rows[editing.ri][editing.ci])}
-                        </Typography.Text>
-                        <a onClick={() => setEditVal(editVal === null ? '' : null)}
-                           style={{fontSize: 12, color: editVal === null ? 'var(--primary)' : undefined}}>
-                            {editVal === null ? '取消 NULL，输入值' : '写为 NULL'}
-                        </a>
-                    </div>
+                {editing && editor && (
+                    <>
+                        <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6}}>
+                            <Typography.Text type="secondary" style={{fontSize: 12}} ellipsis>
+                                原值：{cellStr(rows[editing.ri]?.[editing.ci]) ?? 'NULL'}
+                            </Typography.Text>
+                            <a onClick={() => setEditVal(editVal === null ? '' : null)}
+                               style={{fontSize: 12, color: editVal === null ? 'var(--primary)' : undefined}}>
+                                {editVal === null ? '取消 NULL，输入值' : '写为 NULL'}
+                            </a>
+                        </div>
+                        {editor.kind === 'text' ? (
+                            <Input.TextArea
+                                autoFocus
+                                autoSize={editMax ? false : {minRows: 9, maxRows: 20}}
+                                style={{fontFamily: 'var(--mono)', ...(editMax ? {flex: 1, resize: 'none'} : {})}}
+                                value={editVal ?? ''}
+                                disabled={editVal === null}
+                                placeholder={editVal === null ? '保存后将写入 NULL' : '输入新值'}
+                                onChange={e => setEditVal(e.target.value)}
+                            />
+                        ) : editor.kind === 'number' ? (
+                            <InputNumber
+                                style={{width: '100%'}}
+                                stringMode
+                                value={editVal === null || editVal === '' ? null : editVal}
+                                disabled={editVal === null}
+                                placeholder={editVal === null ? '保存后将写入 NULL' : '输入数值'}
+                                onChange={v => setEditVal(v ?? '')}
+                            />
+                        ) : editor.kind === 'bool' ? (
+                            <Switch
+                                checked={editVal === '1'}
+                                checkedChildren="1"
+                                unCheckedChildren="0"
+                                disabled={editVal === null}
+                                onChange={c => setEditVal(c ? '1' : '0')}
+                            />
+                        ) : editor.kind === 'enum' || editor.kind === 'set' ? (
+                            <Select
+                                style={{width: '100%'}}
+                                mode={editor.kind === 'set' ? 'multiple' : undefined}
+                                showSearch={editor.kind === 'enum'}
+                                optionFilterProp="label"
+                                allowClear={editor.kind === 'enum'}
+                                options={editor.options!.map(o => ({value: o, label: o}))}
+                                value={editor.kind === 'set'
+                                    ? (editVal ? editVal.split(',') : [])
+                                    : (editVal === null || editVal === '' ? undefined : editVal)}
+                                disabled={editVal === null}
+                                placeholder={editVal === null ? '保存后将写入 NULL' : editor.kind === 'set' ? '选择值（可多选）' : '选择值'}
+                                onChange={v => setEditVal(Array.isArray(v) ? v.join(',') : (v ?? ''))}
+                            />
+                        ) : editor.kind === 'time' ? (
+                            <TimePicker
+                                style={{width: '100%'}}
+                                format={editor.fmt}
+                                value={editVal ? dayjs(editVal, editor.fmt) : null}
+                                disabled={editVal === null}
+                                placeholder={editVal === null ? '保存后将写入 NULL' : '选择时间'}
+                                onChange={v => setEditVal(v ? v.format(editor.fmt) : '')}
+                            />
+                        ) : (
+                            <DatePicker
+                                style={{width: '100%'}}
+                                format={editor.fmt}
+                                showTime={editor.kind === 'datetime' ? {format: 'HH:mm:ss'} : false}
+                                value={editVal ? dayjs(editVal, editor.fmt) : null}
+                                disabled={editVal === null}
+                                placeholder={editVal === null ? '保存后将写入 NULL' : '选择日期'}
+                                onChange={v => setEditVal(v ? v.format(editor.fmt) : '')}
+                            />
+                        )}
+                    </>
                 )}
-                <Input.TextArea
-                    autoFocus
-                    autoSize={editMax ? false : {minRows: 9, maxRows: 20}}
-                    style={{fontFamily: 'var(--mono)', ...(editMax ? {flex: 1, resize: 'none'} : {})}}
-                    value={editVal ?? ''}
-                    disabled={editVal === null}
-                    placeholder={editVal === null ? '保存后将写入 NULL' : '输入新值'}
-                    onChange={e => setEditVal(e.target.value)}
-                />
             </Modal>
         </div>
     )
