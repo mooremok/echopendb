@@ -1,4 +1,4 @@
-<h1><img src="docs/logo.svg" width="30" align="middle" alt="EchoPenDB"/> EchoPenDB</h1>
+<h1><img src="docs/logo.png" width="30" align="middle" alt="EchoPenDB"/> EchoPenDB</h1>
 
 **开源跨平台数据库管理工具 —— MySQL / SQLite，内置 AI 助手。**
 
