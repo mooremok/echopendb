@@ -1,6 +1,7 @@
 import {forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState} from 'react'
 import type {ComponentProps} from 'react'
-import {Alert, Empty, Input, Modal, Select, Space, Tabs, Table, Tag, Typography, App as AntApp} from 'antd'
+import {Alert, Button, Empty, Input, Modal, Select, Space, Tabs, Table, Tag, Tooltip, Typography, App as AntApp} from 'antd'
+import {StarOutlined} from '@ant-design/icons'
 import {api, ddl, DataSource, errMsg, SqlFav, StmtResult, writeClientLog} from '../api'
 import {buildSQL, SQLKind} from '../sqlTemplates'
 import SqlEditor from './SqlEditor'
@@ -174,6 +175,10 @@ const Workbench = forwardRef<WorkbenchHandle, Props>(function Workbench({dataSou
                     onChange={dbName => setTarget(prev => prev ? {...prev, dbName} : prev)}
                     disabled={!mysql && dbOptions.length <= 1}
                 />
+                {/* 收藏入口：与编辑器右键「导入收藏 SQL」同一面板 */}
+                <Tooltip title="收藏的 SQL">
+                    <Button icon={<StarOutlined/>} onClick={() => setImportOpen(true)}/>
+                </Tooltip>
             </Space>
             <div style={{flex: '1 1 50%', minHeight: 160}}>
                 <SqlEditor ref={editorRef} value={doc} onChange={setDoc} mysql={mysql} running={running} onRun={handleRun}
