@@ -103,7 +103,7 @@ export default function WhereInput({mysql, dbName, tableName, columns, value, on
                     closeBrackets(),
                     autocompletion(),
                     syntax,
-                    placeholder('无需写 WHERE，直接写条件，如 id > 100 AND name LIKE \'a%\''),
+                    placeholder('如 id > 100 AND name LIKE \'a%\''),
                     langComp.current.of(langExt(mysql, dbName, tableName, columns)),
                     keymap.of(historyKeymap),
                     // Enter：补全弹层开着先收补全，否则应用过滤
