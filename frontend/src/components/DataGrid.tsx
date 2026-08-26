@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import type {ComponentProps} from 'react'
-import {Alert, App as AntApp, Button, Divider, Input, Space, Table, Tooltip, Typography, type TableProps} from 'antd'
+import {Alert, App as AntApp, Button, Divider, Space, Table, Tooltip, Typography, type TableProps} from 'antd'
 import {CheckOutlined, CloseOutlined, PlusOutlined, ReloadOutlined} from '@ant-design/icons'
 import {api, ddl, errMsg, ForeignKey} from '../api'
 import {CellEditModal, ResizableTh, cellStr, mkCell, useColResize} from './GridShared'
@@ -37,8 +37,9 @@ interface GridRec {
 }
 
 // 表数据页：双击/右键单元格在居中模态窗中改值，编辑控件按列类型分派（文本域/日期时间/
-// 枚举下拉/数字/布尔，见 GridShared.pickEditor），保存时弹确认框展示 SQL 后执行；新增一行按钮在
-// 列表末尾追加草稿行，勾选行删除（确认后立即执行）。列宽按内容自适应、单列封顶、总宽不超
+// 枚举下拉/数字/布尔，见 GridShared.pickEditor），保存时弹确认框展示 SQL 后执行；新增一行
+// 按钮在列表末尾追加草稿行，草稿单元格走同一个编辑模态窗（本地落值不出 SQL，行尾 ✓ 才
+// 入库），勾选行删除（确认后立即执行）。列宽按内容自适应、单列封顶、总宽不超
 // 视口（可拖拽微调，总宽恒定）。SQL 由 Go 按主键生成；查询复用 ExecuteSQL 拼 LIMIT/OFFSET，
 // 过滤条件是原样拼进 WHERE 的 SQL 片段（桌面工具惯例），输入框（WhereInput）带当前表
 // 字段联想与 SQL 关键词联想，WHERE 前缀已内置无需输入。
@@ -58,11 +59,11 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols, colTyp
     const [loading, setLoading] = useState(false)
     const [newRows, setNewRows] = useState<NewRow[]>([])
     const [selected, setSelected] = useState<React.Key[]>([])
-    // 正在编辑的单元格（模态窗）：rows 的行下标 + 列下标；编辑值与「写为 NULL」状态由
-    // GridShared.CellEditModal 自持
-    const [editing, setEditing] = useState<{ri: number, ci: number} | null>(null)
-    // 单元格右键菜单：屏幕坐标 + 目标单元格
-    const [ctxMenu, setCtxMenu] = useState<{x: number, y: number, ri: number, ci: number} | null>(null)
+    // 正在编辑的单元格（模态窗）：服务端行（ri）或新增草稿行（rid）+ 列下标；编辑值与
+    // 「写为 NULL」状态由 GridShared.CellEditModal 自持
+    const [editing, setEditing] = useState<{ri: number, ci: number} | {rid: number, ci: number} | null>(null)
+    // 单元格右键菜单：屏幕坐标 + 目标单元格（服务端行或草稿行）
+    const [ctxMenu, setCtxMenu] = useState<{x: number, y: number, ci: number} & ({ri: number} | {rid: number}) | null>(null)
     const ridSeq = useRef(0)
     // 当前表的列名（过滤框字段联想的数据源）；依赖 colTypes 身份，随表结构重建
     const tableCols = useMemo(() => Object.keys(colTypes), [colTypes])
@@ -128,17 +129,24 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols, colTyp
         return idx.some(i => i < 0) ? null : idx
     }
 
-    function openCell(ri: number, ci: number) {
-        if (pkCols.length === 0) {
+    // 主键定位只对服务端行有意义：草稿行不出 SQL，无主键表也允许编辑草稿
+    function openCell(t: {ri: number, ci: number} | {rid: number, ci: number}) {
+        if ('ri' in t && pkCols.length === 0) {
             message.info('该表没有主键（或是视图），无法定位行，不能改值')
             return
         }
-        setEditing({ri, ci})
+        setEditing(t)
     }
 
-    // 模态窗「保存」：没改动静默关闭；有改动弹 SQL 确认后执行，确认框取消时保留编辑窗继续改
+    // 模态窗「保存」：草稿行本地落值即关（SQL 在行尾 ✓ 时才生成）；服务端行没改动静默关闭，
+    // 有改动弹 SQL 确认后执行，确认框取消时保留编辑窗继续改
     async function saveCellEdit(v: string | null) {
         if (!editing) return
+        if ('rid' in editing) {
+            setNewCell(editing.rid, editing.ci, v)
+            setEditing(null)
+            return
+        }
         const {ri, ci} = editing
         const origNorm = cellStr(rows[ri]?.[ci])
         // 原 NULL 且留空 = 保持 NULL 不动，不产生语句
@@ -304,7 +312,7 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols, colTyp
             <span
                 style={{display: 'block'}}
                 title={v == null ? undefined : String(v)}
-                onDoubleClick={() => openCell(ri, ci)}
+                onDoubleClick={() => openCell({ri, ci})}
                 onContextMenu={e => {
                     e.preventDefault()
                     setCtxMenu({x: e.clientX, y: e.clientY, ri, ci})
@@ -315,30 +323,25 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols, colTyp
         )
     }
 
+    // 草稿单元格与服务端单元格同一交互：双击/右键弹同一个编辑模态窗；'' = 未填（入库时
+    // 跳过，交给库端默认值/自增），NULL = 显式写 NULL，与服务端行显示一致
     function newCell(r: NewRow, ci: number) {
         const v = r.vals[ci]
         return (
-            // 同上：绝对定位输入框不参与列宽计算，加草稿行不会把列撑宽
-            <span style={{display: 'block', position: 'relative', minHeight: 22}}>
-                <Input
-                    size="small"
-                    variant="borderless"
-                    style={{position: 'absolute', inset: 0, padding: 0}}
-                    value={v ?? ''}
-                    disabled={v === null}
-                    placeholder={v === null ? 'NULL' : ''}
-                    onChange={e => setNewCell(r.rid, ci, e.target.value)}
-                    suffix={(
-                        <a
-                            onClick={e => {
-                                e.stopPropagation()
-                                setNewCell(r.rid, ci, v === null ? '' : null)
-                            }}
-                            style={{fontSize: 10, color: v === null ? 'var(--primary)' : 'var(--text-3)'}}
-                            title="设为 / 取消 NULL"
-                        >∅</a>
-                    )}
-                />
+            <span
+                style={{display: 'block'}}
+                title={v == null ? undefined : v === '' ? '双击输入' : v}
+                onDoubleClick={() => openCell({rid: r.rid, ci})}
+                onContextMenu={e => {
+                    e.preventDefault()
+                    setCtxMenu({x: e.clientX, y: e.clientY, rid: r.rid, ci})
+                }}
+            >
+                {v === null
+                    ? <span style={{color: 'var(--text-3)'}}>NULL</span>
+                    : v === ''
+                        ? <span style={{color: 'var(--text-3)'}}>双击输入</span>
+                        : v}
             </span>
         )
     }
@@ -376,16 +379,24 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols, colTyp
         ...newRows.map(r => ({key: `n${r.rid}`, row: r})),
     ]
     const selCount = selected.length
-    // 右键菜单的关联跳转项：当前列参与的外键 × 行内各外键列的值（悬空引用不提供）；
-    // 顺带算菜单贴边收窄坐标——宽 200（标签「跳转 <表名>」留量），高按条目数算（padding 12 + 每条 30）
+    // 右键菜单的关联跳转项：当前列参与的外键 × 行内各外键列的值（悬空引用不提供），
+    // 只对服务端行（跳转按已入库的行值定位，草稿行没有）；顺带算菜单贴边收窄坐标——
+    // 宽 200（标签「跳转 <表名>」留量），高按条目数算（padding 12 + 每条 30）
     const ctxJumps: {fk: ForeignKey, where: string}[] = []
     let ctxMenuLeft = 0
     let ctxMenuTop = 0
+    // 复制项取的值：草稿行取草稿值，服务端行取行值（NULL 显示为 'NULL' 文本）
+    const ctxVal: string | null = ctxMenu === null ? null
+        : 'rid' in ctxMenu
+            ? newRows.find(r => r.rid === ctxMenu.rid)?.vals[ctxMenu.ci] ?? null
+            : cellStr(rows[ctxMenu.ri]?.[ctxMenu.ci])
     if (ctxMenu !== null) {
-        for (const fk of fks) {
-            if (!fk.columns.includes(columns[ctxMenu.ci])) continue
-            const w = refWhere(fk, ctxMenu.ri)
-            if (w !== null) ctxJumps.push({fk, where: w})
+        if ('ri' in ctxMenu) {
+            for (const fk of fks) {
+                if (!fk.columns.includes(columns[ctxMenu.ci])) continue
+                const w = refWhere(fk, ctxMenu.ri)
+                if (w !== null) ctxJumps.push({fk, where: w})
+            }
         }
         const menuW = 200
         const menuH = 12 + 30 * (2 + ctxJumps.length)
@@ -476,12 +487,14 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols, colTyp
                         transformOrigin: `${ctxMenu.x - ctxMenuLeft}px ${ctxMenu.y - ctxMenuTop}px`,
                     }}>
                         <div className="ctx-item" onClick={() => {
-                            const {ri, ci} = ctxMenu
+                            const t = 'rid' in ctxMenu
+                                ? {rid: ctxMenu.rid, ci: ctxMenu.ci}
+                                : {ri: ctxMenu.ri, ci: ctxMenu.ci}
                             setCtxMenu(null)
-                            openCell(ri, ci)
+                            openCell(t)
                         }}>编辑</div>
                         <div className="ctx-item" onClick={() => {
-                            void navigator.clipboard.writeText(String(rows[ctxMenu.ri]?.[ctxMenu.ci] ?? 'NULL'))
+                            void navigator.clipboard.writeText(ctxVal ?? 'NULL')
                             setCtxMenu(null)
                             message.success('已复制')
                         }}>复制单元格值</div>
@@ -501,7 +514,11 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols, colTyp
                 open={editing !== null}
                 title={editing ? `编辑 ${tableName} · ${columns[editing.ci]}` : ''}
                 dbType={editing ? colTypes[columns[editing.ci]] : undefined}
-                orig={editing ? cellStr(rows[editing.ri]?.[editing.ci]) : null}
+                orig={editing
+                    ? 'rid' in editing
+                        ? newRows.find(r => r.rid === editing.rid)?.vals[editing.ci] ?? null
+                        : cellStr(rows[editing.ri]?.[editing.ci])
+                    : null}
                 onCancel={() => setEditing(null)}
                 onSave={v => void saveCellEdit(v)}
             />
