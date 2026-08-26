@@ -326,7 +326,8 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; }
 .ctx-item:hover { background: var(--bg-hover); }
 
 /* 数据表格单元格用等宽字体（规范：数据密集界面——紧凑、等宽），新增行草稿输入框跟随 */
-.mono-grid .ant-table-tbody > tr > td { font-family: var(--font-mono); font-size: 12px; }
+/* 单元格禁用文本选择：双击改值时不触发 web 的单词选中效果（网格不提供拖选，复制走右键菜单） */
+.mono-grid .ant-table-tbody > tr > td { font-family: var(--font-mono); font-size: 12px; user-select: none; }
 .mono-grid .ant-table-tbody .ant-input { font-family: var(--font-mono); font-size: 12px; }
 
 /* 确认弹窗里的 SQL 预览块 */
