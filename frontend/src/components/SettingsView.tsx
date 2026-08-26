@@ -5,7 +5,7 @@ import {BrowserOpenURL} from '../api'
 import AiSettingsView from './AiSettingsView'
 import FavSqlView from './FavSqlView'
 
-export const APP_VERSION = '0.1'
+export const APP_VERSION = '0.11'
 export const REPO_URL = 'https://github.com/mooremok/echopendb'
 
 // 系统设置（中心页签）：左侧分区导航，右侧是该分区内容。目前有 AI 设置、
