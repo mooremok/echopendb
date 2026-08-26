@@ -1,9 +1,10 @@
-import {useCallback, useEffect, useRef, useState} from 'react'
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import type {ComponentProps} from 'react'
 import {Alert, App as AntApp, Button, Divider, Input, Space, Table, Tooltip, Typography, type TableProps} from 'antd'
 import {CheckOutlined, CloseOutlined, PlusOutlined, ReloadOutlined} from '@ant-design/icons'
 import {api, ddl, errMsg, ForeignKey} from '../api'
 import {CellEditModal, ResizableTh, cellStr, mkCell, useColResize} from './GridShared'
+import WhereInput from './WhereInput'
 import {quoteIdent} from '../sqlTemplates'
 
 interface Props {
@@ -39,7 +40,8 @@ interface GridRec {
 // 枚举下拉/数字/布尔，见 GridShared.pickEditor），保存时弹确认框展示 SQL 后执行；新增一行按钮在
 // 列表末尾追加草稿行，勾选行删除（确认后立即执行）。列宽按内容自适应、单列封顶、总宽不超
 // 视口（可拖拽微调，总宽恒定）。SQL 由 Go 按主键生成；查询复用 ExecuteSQL 拼 LIMIT/OFFSET，
-// 过滤条件是原样拼进 WHERE 的 SQL 片段（桌面工具惯例）。
+// 过滤条件是原样拼进 WHERE 的 SQL 片段（桌面工具惯例），输入框（WhereInput）带当前表
+// 字段联想与 SQL 关键词联想，WHERE 前缀已内置无需输入。
 export default function DataGrid({dsId, dbName, tableName, mysql, pkCols, colTypes, fks, locate, onOpenRef}: Props) {
     const {message, modal} = AntApp.useApp()
     const [page, setPage] = useState(1)
@@ -62,6 +64,8 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols, colTyp
     // 单元格右键菜单：屏幕坐标 + 目标单元格
     const [ctxMenu, setCtxMenu] = useState<{x: number, y: number, ri: number, ci: number} | null>(null)
     const ridSeq = useRef(0)
+    // 当前表的列名（过滤框字段联想的数据源）；依赖 colTypes 身份，随表结构重建
+    const tableCols = useMemo(() => Object.keys(colTypes), [colTypes])
 
     // Esc 关闭右键菜单（规范：所有浮层支持 Esc）
     useEffect(() => {
@@ -392,14 +396,15 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols, colTyp
     return (
         <div style={{height: '100%', display: 'flex', flexDirection: 'column', gap: 8}}>
             <Space wrap>
-                <Input.Search
-                    allowClear
-                    style={{width: 340}}
-                    placeholder="过滤条件（SQL WHERE 片段，如 id > 100）"
+                <WhereInput
+                    mysql={mysql}
+                    dbName={dbName}
+                    tableName={tableName}
+                    columns={tableCols}
                     value={whereInput}
-                    onChange={e => setWhereInput(e.target.value)}
-                    onSearch={v => {
-                        setWhere(v)
+                    onChange={setWhereInput}
+                    onApply={() => {
+                        setWhere(whereInput)
                         setPage(1)
                     }}
                 />

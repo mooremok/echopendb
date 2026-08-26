@@ -661,3 +661,32 @@ body .cm-editor .cm-gutters { background-color: var(--bg-inset); border-right: 1
 body .cm-editor .cm-activeLine { background-color: var(--bg-hover); }
 body .cm-editor .cm-panels { background-color: var(--bg-card); color: var(--text-1); border-color: var(--border); }
 body .cm-editor .cm-textfield { background-color: var(--bg-inset); color: var(--text-1); border-color: var(--border-strong); }
+
+/* ===== WHERE 过滤输入（DataGrid 工具栏的单行 SQL 编辑器，本体在 WhereInput.tsx） ===== */
+/* 聚焦只换边框色，不加光圈/多层边框（AI IDE 基准） */
+.where-input {
+  display: flex;
+  align-items: center;
+  width: 520px;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-card);
+}
+.where-input:focus-within { border-color: var(--accent); }
+/* WHERE 前缀标签：声明关键词已内置，颜色取 SQL 关键字令牌 */
+.where-chip {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  border-right: 1px solid var(--border);
+  border-radius: 5px 0 0 5px;
+  background: var(--bg-inset);
+  color: var(--tok-kw);
+  font: 600 12px var(--font-mono);
+  letter-spacing: 0.5px;
+  cursor: default;
+}
+.where-input .where-btn { color: var(--text-3); flex: none; padding-inline: 5px; }
+.where-input .where-btn:hover { color: var(--text-1); background: var(--bg-hover); }
