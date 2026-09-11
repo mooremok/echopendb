@@ -153,6 +153,13 @@ const AiPanel = forwardRef<AiPanelHandle, {target: AiTarget | null, onRunSQL?: (
         })
     }, [])
 
+    // 设置页每次保存 Key/模型/技能，后端都广播 ai:config——这里重拉，面板状态
+    // （输入框解锁、模型下拉、发送按钮）即时跟上，不用重启或重开面板
+    useEffect(() => {
+        if (!(window as unknown as {runtime?: unknown}).runtime) return // 浏览器直开无 wails 桥
+        return EventsOn('ai:config', () => refresh())
+    }, [])
+
     // 表候选跟随数据源/库（chip 行「+」下拉用，只能加当前库的表；跨库表走对象树右键）
     useEffect(() => {
         if (!target) return

@@ -346,6 +346,13 @@ func (a *App) ensureAiStore() (*ai.Store, error) {
 	return st, nil
 }
 
+// aiChanged 广播 AI 配置/技能已变更：设置页与 AI 面板是两个独立挂载的视图，
+// 面板靠这个事件即时重拉状态，否则首次配好 Key 后面板仍是「未配置」（旧版刷新
+// 挂在设置弹窗关闭时机上，改为中心页签后链路断了）
+func (a *App) aiChanged() {
+	runtime.EventsEmit(a.ctx, "ai:config")
+}
+
 // GetAiConfig 供应商管理页数据：注册表（端点/常用模型/能力）+ 每家已保存的 Key 状态与所选模型
 func (a *App) GetAiConfig() (ai.AiConfig, error) {
 	st, err := a.ensureAiStore()
@@ -361,7 +368,11 @@ func (a *App) SaveAiProvider(id, model string, thinking bool, apiKey string) err
 	if err != nil {
 		return err
 	}
-	return st.SaveProvider(id, strings.TrimSpace(model), thinking, strings.TrimSpace(apiKey))
+	if err := st.SaveProvider(id, strings.TrimSpace(model), thinking, strings.TrimSpace(apiKey)); err != nil {
+		return err
+	}
+	a.aiChanged()
+	return nil
 }
 
 // UseAiProvider 切换当前使用的供应商（需已配 Key 和模型）
@@ -370,7 +381,11 @@ func (a *App) UseAiProvider(id string) error {
 	if err != nil {
 		return err
 	}
-	return st.UseProvider(id)
+	if err := st.UseProvider(id); err != nil {
+		return err
+	}
+	a.aiChanged()
+	return nil
 }
 
 // DeleteAiProviderModel 删除某供应商的自定义模型（内置与使用中的拒绝删除）
@@ -379,7 +394,11 @@ func (a *App) DeleteAiProviderModel(id, model string) error {
 	if err != nil {
 		return err
 	}
-	return st.DeleteProviderModel(id, model)
+	if err := st.DeleteProviderModel(id, model); err != nil {
+		return err
+	}
+	a.aiChanged()
+	return nil
 }
 
 // AddAiProviderModel 给某供应商显式添加自定义模型（不改变当前选用）
@@ -388,7 +407,11 @@ func (a *App) AddAiProviderModel(id, model string) error {
 	if err != nil {
 		return err
 	}
-	return st.AddProviderModel(id, strings.TrimSpace(model))
+	if err := st.AddProviderModel(id, strings.TrimSpace(model)); err != nil {
+		return err
+	}
+	a.aiChanged()
+	return nil
 }
 
 // TestAiProvider 测供应商连通性；apiKey 留空则用已保存的 Key（都没配置则显式报错）。
@@ -445,7 +468,11 @@ func (a *App) SaveSkill(sk ai.Skill) (ai.Skill, error) {
 	sk.Name = strings.TrimSpace(sk.Name)
 	sk.Content = strings.TrimSpace(sk.Content)
 	err = st.SaveSkill(&sk)
-	return sk, err
+	if err != nil {
+		return sk, err
+	}
+	a.aiChanged()
+	return sk, nil
 }
 
 // DeleteSkill 删除技能
@@ -454,7 +481,11 @@ func (a *App) DeleteSkill(id string) error {
 	if err != nil {
 		return err
 	}
-	return st.DeleteSkill(id)
+	if err := st.DeleteSkill(id); err != nil {
+		return err
+	}
+	a.aiChanged()
+	return nil
 }
 
 // ensureFavStore 懒初始化 SQL 收藏存储（与数据源/技能同一配置目录）
