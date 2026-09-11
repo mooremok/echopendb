@@ -6,7 +6,7 @@
 
 EchoPenDB 是一个轻量级桌面 GUI 数据库客户端：左侧对象树浏览库表，中间 SQL 工作台与表数据编辑，右侧 AI 助手把表结构作为上下文、用自然语言直接生成和执行 SQL。使用系统自带 WebView 渲染（不打包浏览器内核），Windows 产物为约 17MB 的单个 exe。
 
-[![version](https://img.shields.io/badge/version-0.1-8957e5)](https://github.com/mooremok/echopendb) ![Wails](https://img.shields.io/badge/Wails-v2.15-00b4d6) ![Go](https://img.shields.io/badge/Go-1.25-43853d) ![React](https://img.shields.io/badge/React-19-149eca) ![Ant_Design](https://img.shields.io/badge/Ant_Design-6-1677ff) ![SQLite](https://img.shields.io/badge/SQLite-纯Go驱动免CGO-044a64) [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
+[![version](https://img.shields.io/badge/version-0.12-8957e5)](https://github.com/mooremok/echopendb) ![Wails](https://img.shields.io/badge/Wails-v2.15-00b4d6) ![Go](https://img.shields.io/badge/Go-1.25-43853d) ![React](https://img.shields.io/badge/React-19-149eca) ![Ant_Design](https://img.shields.io/badge/Ant_Design-6-1677ff) ![SQLite](https://img.shields.io/badge/SQLite-纯Go驱动免CGO-044a64) [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 ![主界面](assets/index.png)
 
