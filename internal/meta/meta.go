@@ -1,9 +1,10 @@
 // Package meta 提供对象树所需的方言元数据查询：
-// MySQL 走 information_schema，SQLite 走 sqlite_master / PRAGMA。
+// MySQL 走 information_schema，PG 走 pg_catalog，SQLite 走 sqlite_master / PRAGMA。
 package meta
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -58,40 +59,66 @@ type TableDetail struct {
 	DDL         string       `json:"ddl"`
 }
 
-// ListDatabases 列库。SQLite 单文件库固定返回 ["main"]。
+// ListDatabases 列库。SQLite 单文件库固定返回 ["main"]；
+// PG 列当前库下用户可见的 schema（对象树第二层即 schema）
 func ListDatabases(db *sql.DB, dsType datasource.Type) ([]string, error) {
 	if dsType == datasource.TypeSQLite {
 		return []string{"main"}, nil
+	}
+	if dsType == datasource.TypePostgres {
+		rows, err := db.Query(`SELECT nspname FROM pg_catalog.pg_namespace
+			WHERE nspname !~ '^pg_' AND nspname <> 'information_schema'
+			ORDER BY nspname`)
+		if err != nil {
+			return nil, fmt.Errorf("查询库列表失败: %w", err)
+		}
+		defer rows.Close()
+		return scanStrings(rows, "库列表")
 	}
 	rows, err := db.Query(`SELECT schema_name FROM information_schema.schemata ORDER BY schema_name`)
 	if err != nil {
 		return nil, fmt.Errorf("查询库列表失败: %w", err)
 	}
 	defer rows.Close()
-	// make 出空切片：nil 会被 JSON 编成 null，前端 .map/.length 直接崩（系统表会命中零行）
+	return scanStrings(rows, "库列表")
+}
+
+// scanStrings 单列字符串结果集的通用收尾：空切片防 JSON null、透传行错误
+func scanStrings(rows *sql.Rows, what string) ([]string, error) {
+	defer rows.Close()
 	out := make([]string, 0)
 	for rows.Next() {
 		var name string
 		if err := rows.Scan(&name); err != nil {
-			return nil, fmt.Errorf("读取库列表失败: %w", err)
+			return nil, fmt.Errorf("读取%s失败: %w", what, err)
 		}
 		out = append(out, name)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("读取库列表失败: %w", err)
+		return nil, fmt.Errorf("读取%s失败: %w", what, err)
 	}
 	return out, nil
 }
 
-// ListTables 列指定库下的表与视图（按名称排序）。SQLite 忽略 schema（单库）。
+// ListTables 列指定库（PG 为 schema）下的表与视图（按名称排序）。SQLite 忽略 schema（单库）。
 func ListTables(db *sql.DB, dsType datasource.Type, schema string) ([]TableInfo, error) {
 	var rows *sql.Rows
 	var err error
-	if dsType == datasource.TypeSQLite {
+	switch dsType {
+	case datasource.TypeSQLite:
 		rows, err = db.Query(`SELECT name, type FROM sqlite_master
 			WHERE type IN ('table','view') AND name NOT LIKE 'sqlite\_%' ESCAPE '\'
 			ORDER BY name`)
-	} else {
+	case datasource.TypePostgres:
+		// relkind: r=表 p=分区表 v=视图 m=物化视图；注释只有 pg_class 这边有，information_schema 不带
+		rows, err = db.Query(`SELECT c.relname,
+				CASE WHEN c.relkind IN ('v','m') THEN 'VIEW' ELSE 'BASE TABLE' END,
+				COALESCE(pg_catalog.obj_description(c.oid, 'pg_class'), '')
+			FROM pg_catalog.pg_class c
+			JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+			WHERE n.nspname = $1 AND c.relkind IN ('r','p','v','m')
+			ORDER BY c.relname`, schema)
+	default:
 		rows, err = db.Query(`SELECT table_name, table_type, COALESCE(table_comment,'')
 			FROM information_schema.tables WHERE table_schema = ? ORDER BY table_name`, schema)
 	}
@@ -124,15 +151,30 @@ func ListTables(db *sql.DB, dsType datasource.Type, schema string) ([]TableInfo,
 	return out, nil
 }
 
-// ListColumns 列出表的列（按定义顺序）。SQLite 忽略 schema。
+// ListColumns 列出表的列（按定义顺序）。SQLite 忽略 schema；
+// PG 走 pg_attribute（information_schema 的列信息拼不出完整类型，注释也只有这边有）
 func ListColumns(db *sql.DB, dsType datasource.Type, schema, table string) ([]ColumnInfo, error) {
 	var rows *sql.Rows
 	var err error
-	if dsType == datasource.TypeSQLite {
+	switch dsType {
+	case datasource.TypeSQLite:
 		// 表名来自本包 ListTables 的结果，仍做引号转义防注入
 		q := fmt.Sprintf(`PRAGMA table_info("%s")`, strings.ReplaceAll(table, `"`, `""`))
 		rows, err = db.Query(q)
-	} else {
+	case datasource.TypePostgres:
+		rows, err = db.Query(`SELECT a.attname,
+				pg_catalog.format_type(a.atttypid, a.atttypmod),
+				NOT a.attnotnull,
+				EXISTS (SELECT 1 FROM pg_catalog.pg_index i
+					WHERE i.indrelid = a.attrelid AND i.indisprimary AND a.attnum = ANY (i.indkey)),
+				pg_catalog.pg_get_expr(d.adbin, d.adrelid),
+				CASE WHEN a.attidentity <> '' OR a.attgenerated <> '' THEN 'auto_increment' ELSE '' END,
+				COALESCE(pg_catalog.col_description(a.attrelid, a.attnum), '')
+			FROM pg_catalog.pg_attribute a
+			LEFT JOIN pg_catalog.pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+			WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped
+			ORDER BY a.attnum`, qualifiedPG(schema, table))
+	default:
 		rows, err = db.Query(`SELECT column_name, column_type, is_nullable,
 			COALESCE(column_key,''), column_default, COALESCE(extra,''), COALESCE(column_comment,'')
 			FROM information_schema.columns
@@ -145,7 +187,6 @@ func ListColumns(db *sql.DB, dsType datasource.Type, schema, table string) ([]Co
 	out := make([]ColumnInfo, 0)
 	for rows.Next() {
 		var c ColumnInfo
-		var nullable string
 		var def sql.NullString
 		if dsType == datasource.TypeSQLite {
 			var cid, notNull, pk int
@@ -156,7 +197,16 @@ func ListColumns(db *sql.DB, dsType datasource.Type, schema, table string) ([]Co
 			if pk > 0 {
 				c.Key = "PRI"
 			}
+		} else if dsType == datasource.TypePostgres {
+			var isPk bool
+			if err := rows.Scan(&c.Name, &c.Type, &c.Nullable, &isPk, &def, &c.Extra, &c.Comment); err != nil {
+				return nil, fmt.Errorf("读取列信息失败: %w", err)
+			}
+			if isPk {
+				c.Key = "PRI"
+			}
 		} else {
+			var nullable string
 			if err := rows.Scan(&c.Name, &c.Type, &nullable, &c.Key, &def, &c.Extra, &c.Comment); err != nil {
 				return nil, fmt.Errorf("读取列信息失败: %w", err)
 			}
@@ -174,8 +224,8 @@ func ListColumns(db *sql.DB, dsType datasource.Type, schema, table string) ([]Co
 	return out, nil
 }
 
-// TableColumns 一次取全库「表→列名」映射，SQL 编辑器补全用。
-// MySQL 一条 information_schema 查询取齐（远程库避免逐表往返）；SQLite 逐表 PRAGMA（本地快）。
+// TableColumns 一次取全库（PG 为 schema）「表→列名」映射，SQL 编辑器补全用。
+// MySQL/PG 一条目录查询取齐（远程库避免逐表往返）；SQLite 逐表 PRAGMA（本地快）。
 func TableColumns(db *sql.DB, dsType datasource.Type, schema string) (map[string][]string, error) {
 	if dsType == datasource.TypeSQLite {
 		tables, err := ListTables(db, dsType, schema)
@@ -196,8 +246,20 @@ func TableColumns(db *sql.DB, dsType datasource.Type, schema string) (map[string
 		}
 		return out, nil
 	}
-	rows, err := db.Query(`SELECT table_name, column_name FROM information_schema.columns
-		WHERE table_schema = ? ORDER BY table_name, ordinal_position`, schema)
+	q := `SELECT table_name, column_name FROM information_schema.columns
+		WHERE table_schema = ? ORDER BY table_name, ordinal_position`
+	args := []any{schema}
+	if dsType == datasource.TypePostgres {
+		q = `SELECT c.relname, a.attname
+			FROM pg_catalog.pg_attribute a
+			JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
+			JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+			WHERE n.nspname = $1 AND a.attnum > 0 AND NOT a.attisdropped
+				AND c.relkind IN ('r','p','v','m')
+			ORDER BY c.relname, a.attnum`
+		args = []any{schema}
+	}
+	rows, err := db.Query(q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("查询全库列信息失败: %w", err)
 	}
@@ -214,7 +276,8 @@ func TableColumns(db *sql.DB, dsType datasource.Type, schema string) (map[string
 }
 
 // ListIndexes 列出表的索引（按索引名排序）。SQLite 忽略 schema。
-// MySQL 走 information_schema.statistics（支持参数化）；SQLite 走 PRAGMA index_list + index_info。
+// MySQL 走 information_schema.statistics（支持参数化）；SQLite 走 PRAGMA index_list + index_info；
+// PG 走 pg_index（表达式索引列显示为 "(表达式)"）
 func ListIndexes(db *sql.DB, dsType datasource.Type, schema, table string) ([]IndexInfo, error) {
 	if dsType == datasource.TypeSQLite {
 		q := fmt.Sprintf(`PRAGMA index_list("%s")`, strings.ReplaceAll(table, `"`, `""`))
@@ -256,6 +319,52 @@ func ListIndexes(db *sql.DB, dsType datasource.Type, schema, table string) ([]In
 				Name: ix.name, Columns: cols, Unique: ix.unique,
 				Primary: ix.origin == "pk",
 			})
+		}
+		return out, nil
+	}
+	if dsType == datasource.TypePostgres {
+		rows, err := db.Query(`SELECT i.relname, x.indisunique, x.indisprimary, am.amname, a.attname
+			FROM pg_catalog.pg_index x
+			JOIN pg_catalog.pg_class c ON c.oid = x.indrelid
+			JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+			JOIN pg_catalog.pg_class i ON i.oid = x.indexrelid
+			JOIN pg_catalog.pg_am am ON am.oid = i.relam
+			CROSS JOIN LATERAL unnest(x.indkey) WITH ORDINALITY AS k(attnum, ord)
+			LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.attnum
+			WHERE n.nspname = $1 AND c.relname = $2
+			ORDER BY i.relname, k.ord`, schema, table)
+		if err != nil {
+			return nil, fmt.Errorf("查询索引失败: %w", err)
+		}
+		defer rows.Close()
+		var order []string
+		byName := map[string]*IndexInfo{}
+		for rows.Next() {
+			var name string
+			var unique, primary bool
+			var idxType string
+			var col sql.NullString
+			if err := rows.Scan(&name, &unique, &primary, &idxType, &col); err != nil {
+				return nil, fmt.Errorf("读取索引失败: %w", err)
+			}
+			ix := byName[name]
+			if ix == nil {
+				ix = &IndexInfo{Name: name, Unique: unique, Primary: primary, Type: idxType}
+				byName[name] = ix
+				order = append(order, name)
+			}
+			colName := "(表达式)"
+			if col.Valid && col.String != "" {
+				colName = col.String
+			}
+			ix.Columns = append(ix.Columns, colName)
+		}
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("读取索引失败: %w", err)
+		}
+		out := make([]IndexInfo, 0, len(order))
+		for _, name := range order {
+			out = append(out, *byName[name])
 		}
 		return out, nil
 	}
@@ -427,6 +536,48 @@ func ListForeignKeys(db *sql.DB, dsType datasource.Type, schema, table string) (
 		}
 		return out, nil
 	}
+	if dsType == datasource.TypePostgres {
+		rows, err := db.Query(`SELECT con.conname, sa.attname, rn.nspname, rt.relname, ra.attname
+			FROM pg_catalog.pg_constraint con
+			JOIN pg_catalog.pg_class st ON st.oid = con.conrelid
+			JOIN pg_catalog.pg_namespace sn ON sn.oid = st.relnamespace
+			JOIN pg_catalog.pg_class rt ON rt.oid = con.confrelid
+			JOIN pg_catalog.pg_namespace rn ON rn.oid = rt.relnamespace
+			CROSS JOIN LATERAL unnest(con.conkey) WITH ORDINALITY AS ck(attnum, ord)
+			JOIN LATERAL unnest(con.confkey) WITH ORDINALITY AS fk(attnum, ord) ON fk.ord = ck.ord
+			JOIN pg_catalog.pg_attribute sa ON sa.attrelid = st.oid AND sa.attnum = ck.attnum
+			JOIN pg_catalog.pg_attribute ra ON ra.attrelid = rt.oid AND ra.attnum = fk.attnum
+			WHERE con.contype = 'f' AND sn.nspname = $1 AND st.relname = $2
+			ORDER BY con.conname, ck.ord`, schema, table)
+		if err != nil {
+			return nil, fmt.Errorf("查询外键失败: %w", err)
+		}
+		defer rows.Close()
+		var order []string
+		byName := map[string]*ForeignKey{}
+		for rows.Next() {
+			var name, col, refSchema, refTable, refCol string
+			if err := rows.Scan(&name, &col, &refSchema, &refTable, &refCol); err != nil {
+				return nil, fmt.Errorf("读取外键失败: %w", err)
+			}
+			fk := byName[name]
+			if fk == nil {
+				fk = &ForeignKey{Name: name, RefSchema: refSchema, RefTable: refTable}
+				byName[name] = fk
+				order = append(order, name)
+			}
+			fk.Columns = append(fk.Columns, col)
+			fk.RefColumns = append(fk.RefColumns, refCol)
+		}
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("读取外键失败: %w", err)
+		}
+		out := make([]ForeignKey, 0, len(order))
+		for _, name := range order {
+			out = append(out, *byName[name])
+		}
+		return out, nil
+	}
 	rows, err := db.Query(`SELECT constraint_name, column_name,
 		referenced_table_schema, referenced_table_name, referenced_column_name
 		FROM information_schema.key_column_usage
@@ -463,7 +614,8 @@ func ListForeignKeys(db *sql.DB, dsType datasource.Type, schema, table string) (
 }
 
 // TableDDL 取建表（或建视图）语句。SQLite 来自 sqlite_master；MySQL 表用 SHOW CREATE TABLE，
-// 视图用 information_schema.views（SHOW CREATE VIEW 的返回列数随版本变化，不便 Scan）
+// 视图用 information_schema.views（SHOW CREATE VIEW 的返回列数随版本变化，不便 Scan）；
+// PG 没有 SHOW CREATE TABLE，用目录信息合成等价 DDL（列/主键/外键/索引/注释）
 func TableDDL(db *sql.DB, dsType datasource.Type, schema, table string) (string, error) {
 	if dsType == datasource.TypeSQLite {
 		var ddl sql.NullString
@@ -471,6 +623,9 @@ func TableDDL(db *sql.DB, dsType datasource.Type, schema, table string) (string,
 			return "", fmt.Errorf("查询建表语句失败: %w", err)
 		}
 		return ddl.String + ";", nil
+	}
+	if dsType == datasource.TypePostgres {
+		return tableDDLPG(db, schema, table)
 	}
 	var tableType string
 	if err := db.QueryRow(`SELECT table_type FROM information_schema.tables
@@ -491,6 +646,197 @@ func TableDDL(db *sql.DB, dsType datasource.Type, schema, table string) (string,
 		return "", fmt.Errorf("查询建表语句失败: %w", err)
 	}
 	return ddl + ";", nil
+}
+
+// tableDDLPG 合成 PG 的建表语句：视图用 pg_get_viewdef；表按列/主键/外键/索引/注释拼装
+func tableDDLPG(db *sql.DB, schema, table string) (string, error) {
+	qualified := qualifiedPG(schema, table)
+	var relkind string
+	var viewDef sql.NullString
+	err := db.QueryRow(`SELECT c.relkind, pg_catalog.pg_get_viewdef(c.oid, true)
+		FROM pg_catalog.pg_class c
+		JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+		WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind IN ('v','m')`, schema, table).
+		Scan(&relkind, &viewDef)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("查询对象类型失败: %w", err)
+	}
+	if err == nil {
+		kind := "VIEW"
+		if relkind == "m" {
+			kind = "MATERIALIZED VIEW"
+		}
+		return fmt.Sprintf("CREATE %s %s AS\n%s;", kind, qualified, viewDef.String), nil
+	}
+
+	// 列：类型/非空/默认值/自增（identity）/生成列/注释一次取齐
+	type pgCol struct {
+		name      string
+		typ       string
+		notNull   bool
+		def       sql.NullString
+		identity  string
+		generated bool
+		comment   string
+	}
+	rows, err := db.Query(`SELECT a.attname, pg_catalog.format_type(a.atttypid, a.atttypmod), a.attnotnull,
+			pg_catalog.pg_get_expr(d.adbin, d.adrelid), a.attidentity, a.attgenerated <> '',
+			COALESCE(pg_catalog.col_description(a.attrelid, a.attnum), '')
+		FROM pg_catalog.pg_attribute a
+		LEFT JOIN pg_catalog.pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+		WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped
+		ORDER BY a.attnum`, qualified)
+	if err != nil {
+		return "", fmt.Errorf("查询列信息失败: %w", err)
+	}
+	defer rows.Close()
+	var cols []pgCol
+	for rows.Next() {
+		var c pgCol
+		if err := rows.Scan(&c.name, &c.typ, &c.notNull, &c.def, &c.identity, &c.generated, &c.comment); err != nil {
+			return "", fmt.Errorf("读取列信息失败: %w", err)
+		}
+		cols = append(cols, c)
+	}
+	if err := rows.Err(); err != nil {
+		return "", fmt.Errorf("读取列信息失败: %w", err)
+	}
+	if len(cols) == 0 {
+		return "", fmt.Errorf("表 %s 不存在或没有可见列", qualified)
+	}
+
+	var lines []string
+	var colComments []string
+	for _, c := range cols {
+		line := quotePG(c.name) + " " + c.typ
+		if c.notNull {
+			line += " NOT NULL"
+		}
+		switch {
+		case c.identity == "a":
+			line += " GENERATED ALWAYS AS IDENTITY"
+		case c.identity == "d":
+			line += " GENERATED BY DEFAULT AS IDENTITY"
+		case c.generated && c.def.Valid:
+			line += fmt.Sprintf(" GENERATED ALWAYS AS (%s) STORED", c.def.String)
+		case c.def.Valid:
+			line += " DEFAULT " + c.def.String
+		}
+		lines = append(lines, "  "+line)
+		if c.comment != "" {
+			colComments = append(colComments,
+				fmt.Sprintf("COMMENT ON COLUMN %s.%s IS '%s';", qualified, quotePG(c.name), escSQL(c.comment)))
+		}
+	}
+
+	// 主键/唯一/CHECK/外键约束统一从 pg_constraint 取完整定义（含跨 schema 前缀、
+	// ON DELETE/UPDATE 动作与 NOT VALID），漏掉任何一个照抄重建都会静默丢完整性。
+	// pg_get_constraintdef 不带约束名，非主键约束手动拼上（pg_dump 同款做法）
+	type constraint struct {
+		contype string
+		name    string
+		def     string
+	}
+	conRows, err := db.Query(`SELECT con.contype::text, con.conname, pg_catalog.pg_get_constraintdef(con.oid, true)
+		FROM pg_catalog.pg_constraint con
+		JOIN pg_catalog.pg_class c ON c.oid = con.conrelid
+		JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+		WHERE n.nspname = $1 AND c.relname = $2 AND con.contype IN ('p','u','f','c')
+		ORDER BY CASE con.contype WHEN 'p' THEN 0 WHEN 'u' THEN 1 WHEN 'f' THEN 2 ELSE 3 END, con.conname`, schema, table)
+	if err != nil {
+		return "", fmt.Errorf("查询约束失败: %w", err)
+	}
+	defer conRows.Close()
+	var cons []constraint
+	for conRows.Next() {
+		var c constraint
+		if err := conRows.Scan(&c.contype, &c.name, &c.def); err != nil {
+			return "", fmt.Errorf("读取约束失败: %w", err)
+		}
+		cons = append(cons, c)
+	}
+	if err := conRows.Err(); err != nil {
+		return "", fmt.Errorf("读取约束失败: %w", err)
+	}
+	for _, c := range cons {
+		if c.contype == "p" {
+			lines = append(lines, "  "+c.def)
+		} else {
+			lines = append(lines, fmt.Sprintf("  CONSTRAINT %s %s", quotePG(c.name), c.def))
+		}
+	}
+
+	var b strings.Builder
+	createTail := ""
+	// 分区表的分区键不在列定义里，漏了会重建成语义完全不同的普通表
+	if relkind == "" {
+		if err := db.QueryRow(`SELECT c.relkind::text, COALESCE(pg_catalog.pg_get_partkeydef(c.oid), '')
+			FROM pg_catalog.pg_class c
+			JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+			WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind = 'p'`, schema, table).Scan(&relkind, &createTail); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return "", fmt.Errorf("查询分区键失败: %w", err)
+		}
+		if relkind == "p" {
+			createTail = " " + createTail
+		} else {
+			createTail = ""
+		}
+	}
+	fmt.Fprintf(&b, "CREATE TABLE %s (\n%s\n)%s;", qualified, strings.Join(lines, ",\n"), createTail)
+
+	// 表注释与列注释
+	var tblComment sql.NullString
+	if err := db.QueryRow(`SELECT COALESCE(pg_catalog.obj_description(c.oid, 'pg_class'), '')
+		FROM pg_catalog.pg_class c
+		JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+		WHERE n.nspname = $1 AND c.relname = $2`, schema, table).Scan(&tblComment); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("查询表注释失败: %w", err)
+	}
+	if tblComment.String != "" {
+		fmt.Fprintf(&b, "\nCOMMENT ON TABLE %s IS '%s';", qualified, escSQL(tblComment.String))
+	}
+	for _, cc := range colComments {
+		b.WriteString("\n" + cc)
+	}
+
+	// 约束支撑索引（主键/唯一约束背后的索引）已在表体里，只补独立索引
+	idxRows, err := db.Query(`SELECT pg_catalog.pg_get_indexdef(i.oid)
+		FROM pg_catalog.pg_index x
+		JOIN pg_catalog.pg_class i ON i.oid = x.indexrelid
+		JOIN pg_catalog.pg_class c ON c.oid = x.indrelid
+		JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+		LEFT JOIN pg_catalog.pg_constraint con ON con.conindid = i.oid
+		WHERE n.nspname = $1 AND c.relname = $2 AND NOT x.indisprimary AND con.oid IS NULL
+		ORDER BY i.relname`, schema, table)
+	if err != nil {
+		return "", fmt.Errorf("查询索引失败: %w", err)
+	}
+	defer idxRows.Close()
+	for idxRows.Next() {
+		var def string
+		if err := idxRows.Scan(&def); err != nil {
+			return "", fmt.Errorf("读取索引失败: %w", err)
+		}
+		b.WriteString("\n" + def + ";")
+	}
+	if err := idxRows.Err(); err != nil {
+		return "", fmt.Errorf("读取索引失败: %w", err)
+	}
+	return b.String(), nil
+}
+
+// qualifiedPG schema 限定的双引号标识符（元数据查询按 regclass 解析表用）
+func qualifiedPG(schema, table string) string {
+	return quotePG(schema) + "." + quotePG(table)
+}
+
+func quotePG(name string) string {
+	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
+}
+
+// escSQL 字符串字面量转义（PG 标准行为：单引号双写，反斜杠无特殊含义）
+func escSQL(s string) string {
+	return strings.ReplaceAll(s, "'", "''")
 }
 
 func quoteMySQL(name string) string {

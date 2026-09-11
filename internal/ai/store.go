@@ -96,13 +96,14 @@ type ChatMessage struct {
 }
 
 // CtxRef AI 对话上下文的一条引用：Table 空 = 整库（注入表清单摘要），否则单表（注入完整 DDL）。
-// 库/表可跨数据源跨库，dsId/dbName 必须随行；MySQL 标记随行供方言说明
+// 库/表可跨数据源跨库，dsId/dbName 必须随行；方言标记随行供系统提示的方言说明
 type CtxRef struct {
-	DsID   string `json:"dsId"`
-	DbName string `json:"dbName"`
-	Table  string `json:"table,omitempty"`
-	View   bool   `json:"view,omitempty"`
-	MySQL  bool   `json:"mysql"`
+	DsID    string `json:"dsId"`
+	DbName  string `json:"dbName"`
+	Table   string `json:"table,omitempty"`
+	View    bool   `json:"view,omitempty"`
+	Dialect string `json:"dialect,omitempty"` // mysql / postgres / sqlite；空 = 旧档按 MySQL 布尔推断
+	MySQL   bool   `json:"mysql"`             // 旧字段：方言是否 MySQL，仅为旧存档兼容保留
 }
 
 // ChatSession 一个会话：消息 + 该会话独立选中的上下文（库/表引用）。
@@ -541,6 +542,17 @@ func (s *Store) SaveChatState(st ChatState) error {
 			if c.DsID == "" || c.DbName == "" {
 				return fmt.Errorf("上下文引用缺少数据源或库: %+v", c)
 			}
+		}
+		for i := range ss.Contexts {
+			c := &ss.Contexts[i]
+			if c.Dialect == "" { // 旧前端只传 MySQL 布尔，推断补齐
+				if c.MySQL {
+					c.Dialect = "mysql"
+				} else {
+					c.Dialect = "sqlite"
+				}
+			}
+			c.MySQL = c.Dialect == "mysql" // 旧字段与 Dialect 保持一致，双向兼容
 		}
 	}
 	if st.ActiveID != "" && !seen[st.ActiveID] {

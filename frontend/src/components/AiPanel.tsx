@@ -9,6 +9,8 @@ import {
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {api, errMsg, ai, EventsOn, AiConfig, AiSkill} from '../api'
+import type {Dialect} from '../sqlTemplates'
+import {DIALECT_LABEL, toDialect} from '../sqlTemplates'
 
 // AI 面板的表上下文：跟随当前活跃页签（表页签带表名，SQL 工作台只带数据源/库）
 export interface AiTarget {
@@ -16,7 +18,7 @@ export interface AiTarget {
     dsName: string
     dbName: string
     tableName: string | null
-    mysql: boolean
+    dialect: Dialect
 }
 
 interface ChatMsg {
@@ -28,13 +30,13 @@ interface ChatMsg {
 }
 
 // 一条对话上下文引用：table=null 为整库（注入表清单摘要），否则单表（注入完整 DDL）。
-// 可跨数据源跨库，dsId/dbName 随行；mysql 供系统提示的方言说明
+// 可跨数据源跨库，dsId/dbName 随行；dialect 供系统提示的方言说明
 export interface CtxRef {
     dsId: string
     dbName: string
     table: string | null
     view: boolean
-    mysql: boolean
+    dialect: Dialect
 }
 
 // 前端内存中的一个会话：msgs 含仅前端字段（id/error，落盘时过滤），上下文 chip 按会话独立；
@@ -103,10 +105,12 @@ const AiPanel = forwardRef<AiPanelHandle, {target: AiTarget | null, onRunSQL?: (
                     id: crypto.randomUUID(), role: m.role as ChatMsg['role'],
                     content: m.content, reasoning: m.reasoning,
                 })),
-                // 后端 Table/View 为 omitempty，库级引用读回是空串/缺省，收窄回 null/false
+                // 后端 Table/View 为 omitempty，库级引用读回是空串/缺省，收窄回 null/false；
+                // 旧档只有 mysql 布尔时按它推断方言
                 contexts: s.contexts.map(c => ({
                     dsId: c.dsId, dbName: c.dbName, table: c.table ? c.table : null,
-                    view: c.view ?? false, mysql: c.mysql,
+                    view: c.view ?? false,
+                    dialect: toDialect(c.dialect ?? (c.mysql ? 'mysql' : 'sqlite')),
                 })),
             }))
             setSessions(list)
@@ -127,7 +131,8 @@ const AiPanel = forwardRef<AiPanelHandle, {target: AiTarget | null, onRunSQL?: (
                 messages: s.msgs.filter(m => m.content !== '' || m.reasoning !== undefined)
                     .map(m => ({role: m.role, content: m.content, reasoning: m.reasoning})),
                 contexts: s.contexts.map(c => ({
-                    dsId: c.dsId, dbName: c.dbName, table: c.table ?? '', view: c.view, mysql: c.mysql,
+                    dsId: c.dsId, dbName: c.dbName, table: c.table ?? '', view: c.view,
+                    dialect: c.dialect, mysql: c.dialect === 'mysql',
                 })),
             })),
             activeId: keep.some(s => s.id === activeId) ? (activeId ?? '') : '',
@@ -218,15 +223,13 @@ const AiPanel = forwardRef<AiPanelHandle, {target: AiTarget | null, onRunSQL?: (
         setInput('')
 
         // 系统提示：角色 + 方言（上下文与当前页签的类型并集）+ 库清单/表 DDL + 技能
-        const dialects = new Set(ctxs.map(c => c.mysql))
-        if (target) dialects.add(target.mysql)
+        const dialects = new Set(ctxs.map(c => c.dialect))
+        if (target) dialects.add(target.dialect)
         const dialectLine = dialects.size > 1
-            ? '用户正在同时管理 MySQL 与 SQLite 数据库，写 SQL 时必须区分两者方言。'
-            : dialects.has(true)
-                ? '用户正在管理 MySQL 数据库，写 SQL 必须符合该方言。'
-                : dialects.has(false)
-                    ? '用户正在管理 SQLite 数据库，写 SQL 必须符合该方言。'
-                    : ''
+            ? `用户正在同时管理 ${[...dialects].map(d => DIALECT_LABEL[d]).join('、')} 数据库，写 SQL 时必须区分各方言。`
+            : dialects.size === 1
+                ? `用户正在管理 ${DIALECT_LABEL[[...dialects][0]]} 数据库，写 SQL 必须符合该方言。`
+                : ''
         const parts: string[] = [
             '你是 EchoPenDB（数据库管理工具）内置的 AI 助手。',
             dialectLine,
@@ -239,7 +242,7 @@ const AiPanel = forwardRef<AiPanelHandle, {target: AiTarget | null, onRunSQL?: (
                 const ts = await api.listTables(c.dsId, c.dbName)
                 if (ts.length === 0) continue
                 const lines = ts.map(t => `- ${t.name}${t.comment ? `（${t.comment}）` : ''}${t.type === 'view' ? ' [视图]' : ''}`)
-                summaries.push(`## 数据库 ${c.dbName}（${c.mysql ? 'MySQL' : 'SQLite'}）表清单\n` + lines.join('\n'))
+                summaries.push(`## 数据库 ${c.dbName}（${DIALECT_LABEL[c.dialect]}）表清单\n` + lines.join('\n'))
             } catch {
                 // 单库清单拿不到就跳过，不阻塞对话
             }
@@ -346,7 +349,7 @@ const AiPanel = forwardRef<AiPanelHandle, {target: AiTarget | null, onRunSQL?: (
         appendContexts(names.map(n => ({
             dsId: target.dsId, dbName: target.dbName, table: n,
             view: (tableOpts.find(o => o.value === n)?.label ?? '').endsWith('（视图）'),
-            mysql: target.mysql,
+            dialect: target.dialect,
         })))
     }
 

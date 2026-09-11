@@ -5,15 +5,16 @@ import {CheckOutlined, CloseOutlined, PlusOutlined, ReloadOutlined} from '@ant-d
 import {api, ddl, errMsg, ForeignKey} from '../api'
 import {CellEditModal, ResizableTh, cellStr, mkCell, useColResize} from './GridShared'
 import WhereInput from './WhereInput'
+import type {Dialect} from '../sqlTemplates'
 import {quoteIdent} from '../sqlTemplates'
 
 interface Props {
     dsId: string
     dbName: string
     tableName: string
-    mysql: boolean
+    dialect: Dialect
     pkCols: string[] // 主键列名；空 = 无主键（或视图）。改值/删行需要主键定位，新增行不需要
-    colTypes: Record<string, string> // 列名 → 列类型（MySQL COLUMN_TYPE / SQLite 声明类型），编辑器分派用
+    colTypes: Record<string, string> // 列名 → 列类型（MySQL COLUMN_TYPE / SQLite、PG 完整类型），编辑器分派用
     fks: ForeignKey[] // 表上声明的外键：右键单元格按列匹配，提供跳转引用表的入口
     locate?: {where: string} // 关联跳转带来的过滤条件，对象每次新建（重复跳转同一表也会重新应用）
     onOpenRef: (t: {dbName: string, tableName: string}, where: string) => void // 跳转引用表并按外键值定位行
@@ -43,7 +44,7 @@ interface GridRec {
 // 视口（可拖拽微调，总宽恒定）。SQL 由 Go 按主键生成；查询复用 ExecuteSQL 拼 LIMIT/OFFSET，
 // 过滤条件是原样拼进 WHERE 的 SQL 片段（桌面工具惯例），输入框（WhereInput）带当前表
 // 字段联想与 SQL 关键词联想，WHERE 前缀已内置无需输入。
-export default function DataGrid({dsId, dbName, tableName, mysql, pkCols, colTypes, fks, locate, onOpenRef}: Props) {
+export default function DataGrid({dsId, dbName, tableName, dialect, pkCols, colTypes, fks, locate, onOpenRef}: Props) {
     const {message, modal} = AntApp.useApp()
     const [page, setPage] = useState(1)
     const [pageSize, setPageSize] = useState(50)
@@ -96,9 +97,9 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols, colTyp
         setLoading(true)
         setError(null)
         try {
-            const t = quoteIdent(tableName, mysql)
+            const t = quoteIdent(tableName, dialect)
             const whereClause = where.trim() ? ` WHERE ${where.trim()}` : ''
-            const orderClause = order ? ` ORDER BY ${quoteIdent(order.col, mysql)} ${order.dir}` : ''
+            const orderClause = order ? ` ORDER BY ${quoteIdent(order.col, dialect)} ${order.dir}` : ''
             const dataSQL = `SELECT * FROM ${t}${whereClause}${orderClause} LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`
             const countSQL = `SELECT COUNT(*) FROM ${t}${whereClause}`
             const [dataRS, countRS] = await Promise.all([
@@ -117,7 +118,7 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols, colTyp
         } finally {
             setLoading(false)
         }
-    }, [dsId, dbName, tableName, mysql, where, order, page, pageSize])
+    }, [dsId, dbName, tableName, dialect, where, order, page, pageSize])
 
     useEffect(() => {
         void fetchPage()
@@ -301,7 +302,7 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols, colTyp
             if (ci < 0) return null
             const v = cellStr(rows[ri]?.[ci])
             if (v === null) return null
-            parts.push(`${quoteIdent(fk.refColumns[i], mysql)} = '${v.replaceAll("'", "''")}'`)
+            parts.push(`${quoteIdent(fk.refColumns[i], dialect)} = '${v.replaceAll("'", "''")}'`)
         }
         return parts.join(' AND ')
     }
@@ -408,7 +409,7 @@ export default function DataGrid({dsId, dbName, tableName, mysql, pkCols, colTyp
         <div style={{height: '100%', display: 'flex', flexDirection: 'column', gap: 8}}>
             <Space wrap>
                 <WhereInput
-                    mysql={mysql}
+                    dialect={dialect}
                     dbName={dbName}
                     tableName={tableName}
                     columns={tableCols}

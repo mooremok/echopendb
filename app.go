@@ -224,7 +224,7 @@ func (a *App) PickSQLiteFile() (string, error) {
 	})
 }
 
-// ListDatabases 对象树第一层：MySQL 列出账号可见的全部库，SQLite 固定 main
+// ListDatabases 对象树第一层：MySQL 列出账号可见的全部库，PG 列当前库下的 schema，SQLite 固定 main
 func (a *App) ListDatabases(dsID string) ([]string, error) {
 	conn, ds, err := a.getConn(dsID, "")
 	if err != nil {
@@ -295,6 +295,18 @@ func (a *App) BuildDbUser(req ddl.DbUserRequest) (string, error) {
 	return ddl.BuildDbUser(req)
 }
 
+// dialectOf 数据源类型 → ddl/sqlfav 使用的方言标识
+func dialectOf(t datasource.Type) string {
+	switch t {
+	case datasource.TypeMySQL:
+		return ddl.DialectMysql
+	case datasource.TypePostgres:
+		return ddl.DialectPostgres
+	default:
+		return ddl.DialectSqlite
+	}
+}
+
 // BuildDataChanges 数据网格直接改数据：按数据源方言生成 DELETE/UPDATE/INSERT 语句（只生成不执行）。
 // 语句顺序固定为删除 → 更新 → 新增，前端逐条执行时按同一顺序对账已应用的改动。
 func (a *App) BuildDataChanges(dsID, tableName string, changes ddl.DataChanges) ([]string, error) {
@@ -302,7 +314,7 @@ func (a *App) BuildDataChanges(dsID, tableName string, changes ddl.DataChanges) 
 	if err != nil {
 		return nil, err
 	}
-	return ddl.BuildDataChanges(ds.Type == datasource.TypeMySQL, tableName, changes)
+	return ddl.BuildDataChanges(dialectOf(ds.Type), tableName, changes)
 }
 
 // ListCollations MySQL 建库表单的字符集/排序规则列表
@@ -536,9 +548,9 @@ func (a *App) ParseSqlRefs(sqlText string) sqlfav.Refs {
 }
 
 // RewriteSqlRefs 导入收藏时按当前工作台改写库表引用：
-// MySQL 目标把限定前缀换成当前库，SQLite 目标删掉前缀；表名按映射替换
-func (a *App) RewriteSqlRefs(sqlText string, mysql bool, targetDb string, tableMap map[string]string) string {
-	return sqlfav.RewriteRefs(sqlText, mysql, targetDb, tableMap)
+// MySQL/PG 目标把限定前缀换成当前库（PG 为 schema），SQLite 目标删掉前缀；表名按映射替换
+func (a *App) RewriteSqlRefs(sqlText string, dialect string, targetDb string, tableMap map[string]string) string {
+	return sqlfav.RewriteRefs(sqlText, dialect, targetDb, tableMap)
 }
 
 // GetAiChatState 上次的聊天记录与选中的表上下文（重启恢复）

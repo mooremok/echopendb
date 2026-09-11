@@ -2,6 +2,7 @@ import {useCallback, useEffect, useState} from 'react'
 import {Alert, App as AntApp, Button, Space, Spin, Tabs, Table, Tag, Tooltip, Typography} from 'antd'
 import {CopyOutlined, ReloadOutlined} from '@ant-design/icons'
 import {api, ColumnInfo, errMsg, ForeignKey, TableDetail as TableDetailData} from '../api'
+import type {Dialect} from '../sqlTemplates'
 import DataGrid from './DataGrid'
 import TableDesigner from './TableDesigner'
 
@@ -9,7 +10,7 @@ interface Props {
     dsId: string
     dbName: string
     tableName: string
-    mysql: boolean
+    dialect: Dialect
     isView: boolean
     view: string // 受控的内层页签：cols | index | ddl | data
     onView: (v: string) => void
@@ -19,7 +20,7 @@ interface Props {
 }
 
 // 表/视图页签：列、索引、DDL、数据 四个子页，一次 GetTableInfo 取齐结构信息
-export default function TableDetail({dsId, dbName, tableName, mysql, isView, view, onView, onSchemaChanged, locate, onOpenRef}: Props) {
+export default function TableDetail({dsId, dbName, tableName, dialect, isView, view, onView, onSchemaChanged, locate, onOpenRef}: Props) {
     const {message} = AntApp.useApp()
     const [info, setInfo] = useState<TableDetailData | null>(null)
     const [loading, setLoading] = useState(false)
@@ -159,7 +160,7 @@ export default function TableDetail({dsId, dbName, tableName, mysql, isView, vie
                     {
                         key: 'data', label: '数据',
                         children: (
-                            <DataGrid dsId={dsId} dbName={dbName} tableName={tableName} mysql={mysql}
+                            <DataGrid dsId={dsId} dbName={dbName} tableName={tableName} dialect={dialect}
                                       pkCols={info.columns.filter(c => c.key === 'PRI').map(c => c.name)}
                                       colTypes={Object.fromEntries(info.columns.map(c => [c.name, c.type]))}
                                       fks={info.foreignKeys} locate={locate} onOpenRef={onOpenRef}/>
@@ -170,7 +171,7 @@ export default function TableDetail({dsId, dbName, tableName, mysql, isView, vie
             {!isView && (
                 <TableDesigner
                     open={designerOpen}
-                    mysql={mysql}
+                    dialect={dialect}
                     alter
                     dsId={dsId}
                     dbName={dbName}

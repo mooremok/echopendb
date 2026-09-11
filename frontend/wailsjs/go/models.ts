@@ -83,6 +83,7 @@ export namespace ai {
 	    dbName: string;
 	    table?: string;
 	    view?: boolean;
+	    dialect?: string;
 	    mysql: boolean;
 	
 	    static createFrom(source: any = {}) {
@@ -95,6 +96,7 @@ export namespace ai {
 	        this.dbName = source["dbName"];
 	        this.table = source["table"];
 	        this.view = source["view"];
+	        this.dialect = source["dialect"];
 	        this.mysql = source["mysql"];
 	    }
 	}
@@ -544,7 +546,8 @@ export namespace ddl {
 	
 	export class Request {
 	    alter: boolean;
-	    mysql: boolean;
+	    mysql?: boolean;
+	    dialect?: string;
 	    table: string;
 	    comment: string;
 	    columns: ColSpec[];
@@ -558,6 +561,7 @@ export namespace ddl {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.alter = source["alter"];
 	        this.mysql = source["mysql"];
+	        this.dialect = source["dialect"];
 	        this.table = source["table"];
 	        this.comment = source["comment"];
 	        this.columns = this.convertValues(source["columns"], ColSpec);
@@ -730,6 +734,7 @@ export namespace sqlfav {
 	    sql: string;
 	    db: string;
 	    tables: string[];
+	    dialect?: string;
 	    mysql: boolean;
 	    // Go type: time
 	    createdAt: any;
@@ -747,6 +752,7 @@ export namespace sqlfav {
 	        this.sql = source["sql"];
 	        this.db = source["db"];
 	        this.tables = source["tables"];
+	        this.dialect = source["dialect"];
 	        this.mysql = source["mysql"];
 	        this.createdAt = this.convertValues(source["createdAt"], null);
 	        this.updatedAt = this.convertValues(source["updatedAt"], null);

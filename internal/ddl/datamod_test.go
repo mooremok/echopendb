@@ -10,7 +10,7 @@ func sp(s string) *string { return &s }
 func TestBuildDataChanges(t *testing.T) {
 	cases := []struct {
 		name   string
-		mysql  bool
+		dialect string
 		table  string
 		ch     DataChanges
 		want   []string
@@ -18,7 +18,7 @@ func TestBuildDataChanges(t *testing.T) {
 	}{
 		{
 			name:  "改一列，单主键定位",
-			mysql: true,
+			dialect: "mysql",
 			table: "users",
 			ch: DataChanges{Updates: []UpdateChange{{
 				Keys: []Cell{{Col: "id", Val: sp("7")}},
@@ -28,7 +28,7 @@ func TestBuildDataChanges(t *testing.T) {
 		},
 		{
 			name:  "多列与 NULL，联合主键",
-			mysql: true,
+			dialect: "mysql",
 			table: "t",
 			ch: DataChanges{Updates: []UpdateChange{{
 				Keys: []Cell{{Col: "a", Val: sp("1")}, {Col: "b", Val: sp("2")}},
@@ -38,14 +38,14 @@ func TestBuildDataChanges(t *testing.T) {
 		},
 		{
 			name:  "删除行",
-			mysql: true,
+			dialect: "mysql",
 			table: "t",
 			ch: DataChanges{Deletes: []KeyChange{{Keys: []Cell{{Col: "id", Val: sp("3")}}}}},
 			want: []string{"DELETE FROM `t` WHERE `id` = '3';"},
 		},
 		{
 			name:  "新增行只写填了的列",
-			mysql: true,
+			dialect: "mysql",
 			table: "t",
 			ch: DataChanges{Inserts: []InsertChange{{
 				Cells: []Cell{{Col: "name", Val: sp("a'b\\c")}, {Col: "note", Val: nil}},
@@ -54,7 +54,7 @@ func TestBuildDataChanges(t *testing.T) {
 		},
 		{
 			name:  "SQLite 反斜杠不转义、双引号标识符",
-			mysql: false,
+			dialect: "sqlite",
 			table: `my "table"`,
 			ch: DataChanges{Updates: []UpdateChange{{
 				Keys: []Cell{{Col: "id", Val: sp("1")}},
@@ -64,7 +64,7 @@ func TestBuildDataChanges(t *testing.T) {
 		},
 		{
 			name:  "空改动返回空切片",
-			mysql: true,
+			dialect: "mysql",
 			table: "t",
 			ch: DataChanges{Updates: []UpdateChange{{
 				Keys: []Cell{{Col: "id", Val: sp("1")}},
@@ -73,27 +73,27 @@ func TestBuildDataChanges(t *testing.T) {
 		},
 		{
 			name:   "表名为空",
-			mysql:  true,
+			dialect: "mysql",
 			ch:     DataChanges{Deletes: []KeyChange{{Keys: []Cell{{Col: "id", Val: sp("1")}}}}},
 			errMsg: "表名不能为空",
 		},
 		{
 			name:   "删除缺少主键",
-			mysql:  true,
+			dialect: "mysql",
 			table:  "t",
 			ch:     DataChanges{Deletes: []KeyChange{{}}},
 			errMsg: "删除行缺少主键值",
 		},
 		{
 			name:   "更新缺少主键",
-			mysql:  true,
+			dialect: "mysql",
 			table:  "t",
 			ch:     DataChanges{Updates: []UpdateChange{{Sets: []Cell{{Col: "x", Val: sp("1")}}}}},
 			errMsg: "更新行缺少主键值",
 		},
 		{
 			name:   "新增没有任何列",
-			mysql:  true,
+			dialect: "mysql",
 			table:  "t",
 			ch:     DataChanges{Inserts: []InsertChange{{}}},
 			errMsg: "新增行没有填写任何列",
@@ -101,7 +101,7 @@ func TestBuildDataChanges(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, err := BuildDataChanges(c.mysql, c.table, c.ch)
+			got, err := BuildDataChanges(c.dialect, c.table, c.ch)
 			if c.errMsg != "" {
 				if err == nil || err.Error() != c.errMsg {
 					t.Fatalf("期望错误 %q，得到 %v", c.errMsg, err)

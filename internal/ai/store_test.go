@@ -285,8 +285,11 @@ func TestChatStateRoundtrip(t *testing.T) {
 	if len(s1.Messages) != 2 || s1.Messages[1] != want.Sessions[0].Messages[1] || len(s1.Contexts) != 2 {
 		t.Fatalf("会话内容往返不一致，got %+v", s1)
 	}
-	if s1.Contexts[1] != (CtxRef{DsID: "ds1", DbName: "demo"}) {
+	if s1.Contexts[1] != (CtxRef{DsID: "ds1", DbName: "demo", Dialect: "sqlite"}) {
 		t.Fatalf("库级引用 Table 应为空且不带 view，got %+v", s1.Contexts[1])
+	}
+	if s1.Contexts[0] != (CtxRef{DsID: "ds1", DbName: "demo", Table: "orders", Dialect: "mysql", MySQL: true}) {
+		t.Fatalf("表级引用的方言归一不符，got %+v", s1.Contexts[0])
 	}
 	if s1.Title != "这两张表怎么关联？" {
 		t.Fatalf("空标题应由后端按首条用户消息补，got %q", s1.Title)

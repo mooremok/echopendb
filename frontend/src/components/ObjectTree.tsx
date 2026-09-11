@@ -9,7 +9,8 @@ import {
     ReloadOutlined, SearchOutlined, TableOutlined,
 } from '@ant-design/icons'
 import {api, ColumnInfo, DataSource, errMsg, TableInfo, writeClientLog} from '../api'
-import type {SQLKind} from '../sqlTemplates'
+import type {Dialect, SQLKind} from '../sqlTemplates'
+import {DIALECT_LABEL, toDialect} from '../sqlTemplates'
 
 // 可辨识联合：按 kind 收窄后 dsId/dbName/tableName 必然存在，不需要兜底值
 type NodeMeta =
@@ -43,7 +44,7 @@ export interface ChatCtxTarget {
     dbName: string
     table: string | null // null = 整库
     view: boolean
-    mysql: boolean
+    dialect: Dialect
 }
 
 interface Props {
@@ -61,6 +62,8 @@ interface Props {
     onAddToChat: (t: ChatCtxTarget) => void
 }
 
+const DIALECT_COLOR: Record<Dialect, string> = {mysql: 'blue', postgres: 'geekblue', sqlite: 'green'}
+
 function dsNode(ds: DataSource, loading: boolean): ObjNode {
     return {
         key: `ds:${ds.id}`,
@@ -70,8 +73,8 @@ function dsNode(ds: DataSource, loading: boolean): ObjNode {
         isLeaf: false,
         title: (
             <span style={{display: 'inline-flex', alignItems: 'center', gap: 6, overflow: 'hidden'}}>
-                <Tag color={ds.type === 'mysql' ? 'blue' : 'green'} style={{marginInlineEnd: 0}}>
-                    {ds.type === 'mysql' ? 'MySQL' : 'SQLite'}
+                <Tag color={DIALECT_COLOR[ds.type as Dialect] ?? 'default'} style={{marginInlineEnd: 0}}>
+                    {DIALECT_LABEL[ds.type as Dialect] ?? ds.type}
                 </Tag>
                 <span style={{overflow: 'hidden', textOverflow: 'ellipsis'}}>{ds.name}</span>
                 {loading && <LoadingOutlined style={{color: 'var(--primary)'}}/>}            </span>
@@ -344,11 +347,11 @@ const ObjectTree = memo(forwardRef<TreeHandle, Props>(function ObjectTree(
                 if (m.kind === 'db') onCreateTable(m)
                 break
             case 'tochat': {
-                const mysql = items.find(d => d.id === m.dsId)?.type === 'mysql'
+                const dialect = toDialect(items.find(d => d.id === m.dsId)?.type)
                 if (m.kind === 'db') {
-                    onAddToChat({dsId: m.dsId, dbName: m.dbName, table: null, view: false, mysql})
+                    onAddToChat({dsId: m.dsId, dbName: m.dbName, table: null, view: false, dialect})
                 } else if (m.kind === 'table' || m.kind === 'view') {
-                    onAddToChat({dsId: m.dsId, dbName: m.dbName, table: m.tableName, view: m.kind === 'view', mysql})
+                    onAddToChat({dsId: m.dsId, dbName: m.dbName, table: m.tableName, view: m.kind === 'view', dialect})
                 }
                 break
             }

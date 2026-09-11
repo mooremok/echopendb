@@ -51,7 +51,7 @@ func BuildDbUser(req DbUserRequest) (string, error) {
 	}
 	var stmts []string
 	if req.CreateDb {
-		create := "CREATE DATABASE " + quote(db, true)
+		create := "CREATE DATABASE " + quote(DialectMysql, db)
 		if req.Charset != "" {
 			create += " CHARACTER SET " + req.Charset
 		}
@@ -92,9 +92,9 @@ func BuildDbUser(req DbUserRequest) (string, error) {
 	default:
 		return "", fmt.Errorf("权限模板无效：%s", req.PrivMode)
 	}
-	on := quote(db, true) + ".*"
+	on := quote(DialectMysql, db) + ".*"
 	if t := strings.TrimSpace(req.Table); t != "" {
-		on = quote(db, true) + "." + quote(t, true)
+		on = quote(DialectMysql, db) + "." + quote(DialectMysql, t)
 	}
 	stmts = append(stmts, fmt.Sprintf("GRANT %s ON %s TO '%s'@'%s';", privs, on, escStr(user), escStr(host)))
 	return strings.Join(stmts, "\n"), nil

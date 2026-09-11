@@ -3,7 +3,8 @@ import type {ComponentProps} from 'react'
 import {Alert, Button, Empty, Input, Modal, Select, Space, Tabs, Table, Tag, Tooltip, Typography, App as AntApp} from 'antd'
 import {StarOutlined} from '@ant-design/icons'
 import {api, ddl, DataSource, errMsg, SqlFav, StmtResult, writeClientLog} from '../api'
-import {buildSQL, SQLKind} from '../sqlTemplates'
+import type {Dialect} from '../sqlTemplates'
+import {buildSQL, DIALECT_LABEL, SQLKind, toDialect} from '../sqlTemplates'
 import SqlEditor from './SqlEditor'
 import type {SqlEditorHandle} from './SqlEditor'
 import {FavEditModal} from './FavSqlView'
@@ -68,7 +69,7 @@ const Workbench = forwardRef<WorkbenchHandle, Props>(function Workbench({dataSou
     const editorRef = useRef<SqlEditorHandle>(null)
 
     const ds = target ? dataSources.find(d => d.id === target.dsId) : undefined
-    const mysql = ds?.type === 'mysql'
+    const dialect = toDialect(ds?.type)
 
     useEffect(() => {
         onTargetChange?.(target ?? null)
@@ -202,10 +203,10 @@ const Workbench = forwardRef<WorkbenchHandle, Props>(function Workbench({dataSou
     // 对象树右键「生成 SQL」入口：模板不含列信息（除 SELECT 外都是待补全的骨架），同步填充即可
     const applyTemplate = useCallback((dsId: string, dbName: string, table: string, kind: SQLKind) => {
         setTarget(prev => prev && prev.dsId === dsId && prev.dbName === dbName ? prev : {dsId, dbName})
-        const mysqlDialect = dataSources.find(d => d.id === dsId)?.type === 'mysql'
-        const doc = buildSQL(kind, table, mysqlDialect)
+        const d = toDialect(dataSources.find(x => x.id === dsId)?.type)
+        const doc = buildSQL(kind, table, d)
         setDoc(doc)
-        void writeClientLog(`[gen-sql] Workbench.applyTemplate 填入 kind=${kind} table=${table} mysql=${mysqlDialect} doc=${doc.split('\n')[0]}`)
+        void writeClientLog(`[gen-sql] Workbench.applyTemplate 填入 kind=${kind} table=${table} dialect=${d} doc=${doc.split('\n')[0]}`)
     }, [dataSources])
 
     useImperativeHandle(ref, () => ({applyTemplate, runSQL}), [applyTemplate, runSQL])
@@ -230,7 +231,7 @@ const Workbench = forwardRef<WorkbenchHandle, Props>(function Workbench({dataSou
                     value={target?.dbName || undefined}
                     options={dbOptions.map(n => ({value: n, label: n}))}
                     onChange={dbName => setTarget(prev => prev ? {...prev, dbName} : prev)}
-                    disabled={!mysql && dbOptions.length <= 1}
+                    disabled={dialect === 'sqlite' && dbOptions.length <= 1}
                 />
                 {/* 收藏入口：与编辑器右键「导入收藏 SQL」同一面板 */}
                 <Tooltip title="收藏的 SQL">
@@ -238,11 +239,14 @@ const Workbench = forwardRef<WorkbenchHandle, Props>(function Workbench({dataSou
                 </Tooltip>
             </Space>
             <div style={{flex: '1 1 50%', minHeight: 160}}>
-                <SqlEditor ref={editorRef} value={doc} onChange={setDoc} mysql={mysql} running={running} onRun={handleRun}
-                           schema={sqlSchema} databases={mysql ? dbOptions : []} currentDb={mysql ? (target?.dbName ?? '') : ''}
+                <SqlEditor ref={editorRef} value={doc} onChange={setDoc} dialect={dialect} running={running} onRun={handleRun}
+                           schema={sqlSchema}
+                           databases={dialect === 'sqlite' ? [] : dbOptions}
+                           currentDb={dialect === 'sqlite' ? '' : (target?.dbName ?? '')}
                            onFavorite={sql => setFavDraft(new SqlFav({
                                id: '', name: '', sql,
-                               db: target?.dbName ?? '', tables: [], mysql,
+                               db: target?.dbName ?? '', tables: [], dialect,
+                               mysql: dialect === 'mysql',
                            }))}
                            onImport={() => setImportOpen(true)}/>
             </div>
@@ -271,7 +275,7 @@ const Workbench = forwardRef<WorkbenchHandle, Props>(function Workbench({dataSou
             />
             <ImportFavModal
                 open={importOpen}
-                mysql={mysql}
+                dialect={dialect}
                 dbName={target?.dbName ?? ''}
                 curTables={Object.keys(sqlSchema)}
                 onInsert={sql => {
@@ -452,11 +456,11 @@ function ResultPane({r, idx, target, onStmtDone}: {
 }
 
 // 导入收藏面板：上方搜索并选一条收藏，下方把收藏引用的表映射到当前库的表（默认同名），
-// 确认导入时按当前工作台改写——MySQL 把库名前缀换成当前库，SQLite 去掉库名前缀，
-// 表名按映射替换——再由编辑器插入（有选区替换选区，否则追加到末尾）。
-function ImportFavModal({open, mysql, dbName, curTables, onInsert, onClose}: {
+// 确认导入时按当前工作台改写——MySQL/PG 把库名前缀换成当前库（PG 为 schema），SQLite 去掉
+// 库名前缀，表名按映射替换——再由编辑器插入（有选区替换选区，否则追加到末尾）。
+function ImportFavModal({open, dialect, dbName, curTables, onInsert, onClose}: {
     open: boolean
-    mysql: boolean
+    dialect: Dialect
     dbName: string
     curTables: string[]
     onInsert: (sql: string) => void
@@ -477,6 +481,8 @@ function ImportFavModal({open, mysql, dbName, curTables, onInsert, onClose}: {
     }, [open, message])
 
     const sel = favs.find(f => f.id === selId)
+    // 旧收藏只有 mysql 布尔，读出时推断方言
+    const favDialectOf = (f: SqlFav): Dialect => toDialect(f.dialect ?? (f.mysql ? 'mysql' : 'sqlite'))
     const shown = kw.trim() === ''
         ? favs
         : favs.filter(f => `${f.name} ${f.db} ${(f.tables ?? []).join(' ')} ${f.sql}`.toLowerCase().includes(kw.trim().toLowerCase()))
@@ -490,7 +496,7 @@ function ImportFavModal({open, mysql, dbName, curTables, onInsert, onClose}: {
             if (v && v !== t) map[t] = v
         }
         try {
-            const out = await api.rewriteSqlRefs(sel.sql, mysql, dbName, map)
+            const out = await api.rewriteSqlRefs(sel.sql, dialect, dbName, map)
             onInsert(out)
             onClose()
         } catch (e) {
@@ -524,7 +530,7 @@ function ImportFavModal({open, mysql, dbName, curTables, onInsert, onClose}: {
                             }}>
                         <span className="fav-pick-name">
                             {f.name}
-                            <Tag bordered={false} style={{marginLeft: 6}}>{f.mysql ? 'MySQL' : 'SQLite'}</Tag>
+                            <Tag bordered={false} style={{marginLeft: 6}}>{DIALECT_LABEL[favDialectOf(f)]}</Tag>
                         </span>
                         <span className="fav-pick-sub">{[f.db, ...(f.tables ?? [])].filter(Boolean).join(' · ')}</span>
                     </button>
@@ -532,14 +538,14 @@ function ImportFavModal({open, mysql, dbName, curTables, onInsert, onClose}: {
             </div>
             {sel && (
                 <>
-                    {sel.mysql !== mysql && (
+                    {favDialectOf(sel) !== dialect && (
                         <Alert type="warning" showIcon style={{marginBottom: 8}}
-                               message={`这条收藏来自 ${sel.mysql ? 'MySQL' : 'SQLite'}，与当前数据源方言不同，导入后可能需要手工调整`}/>
+                               message={`这条收藏来自 ${DIALECT_LABEL[favDialectOf(sel)]}，与当前数据源方言不同，导入后可能需要手工调整`}/>
                     )}
                     <Typography.Text type="secondary" style={{fontSize: 12}}>
-                        {mysql
-                            ? `语句中的库名前缀将改写为「${dbName || '（未选库）'}」，裸表名在当前库执行`
-                            : 'SQLite 无跨库限定名，语句中的库名前缀（如有）会被去掉，表在当前库执行'}
+                        {dialect === 'sqlite'
+                            ? 'SQLite 无跨库限定名，语句中的库名前缀（如有）会被去掉，表在当前库执行'
+                            : `语句中的库名前缀将改写为「${dbName || '（未选库）'}」，裸表名在当前${dialect === 'postgres' ? ' schema' : '库'}执行`}
                     </Typography.Text>
                     {(sel.tables ?? []).length > 0 && (
                         <div style={{margin: '8px 0'}}>

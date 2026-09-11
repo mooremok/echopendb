@@ -6,11 +6,13 @@ import "time"
 type Type string
 
 const (
-	TypeMySQL  Type = "mysql"
-	TypeSQLite Type = "sqlite"
+	TypeMySQL    Type = "mysql"
+	TypePostgres Type = "postgres"
+	TypeSQLite   Type = "sqlite"
 )
 
-// DataSource 数据源配置。MySQL 用 Host/Port/User/Password/Database，
+// DataSource 数据源配置。MySQL/PostgreSQL 用 Host/Port/User/Password/Database
+// （PostgreSQL 的 Database 是登录后所在的库，对象树浏览的是该库下的 schema），
 // SQLite 用 Path（本地库文件路径）。Password 不落盘明文（见 store.go）。
 type DataSource struct {
 	ID           string    `json:"id"`
@@ -33,7 +35,7 @@ func (ds *DataSource) Validate() error {
 		return errField("名称")
 	}
 	switch ds.Type {
-	case TypeMySQL:
+	case TypeMySQL, TypePostgres:
 		if ds.Host == "" {
 			return errField("主机")
 		}
@@ -48,7 +50,7 @@ func (ds *DataSource) Validate() error {
 			return errField("数据库文件路径")
 		}
 	default:
-		return errField("类型（mysql 或 sqlite）")
+		return errField("类型（mysql、postgres 或 sqlite）")
 	}
 	return nil
 }

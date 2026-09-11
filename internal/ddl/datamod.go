@@ -38,32 +38,32 @@ type DataChanges struct {
 }
 
 // escVal 字符串字面量转义。MySQL 默认 sql_mode 下反斜杠是转义符要先翻倍；
-// SQLite 是标准 SQL，反斜杠无特殊含义，翻倍会把脏数据写进去。
-func escVal(s string, mysql bool) string {
-	if mysql {
+// SQLite/PostgreSQL 是标准 SQL，反斜杠无特殊含义，翻倍会把脏数据写进去。
+func escVal(s string, dialect string) string {
+	if dialect == DialectMysql {
 		return escStr(s)
 	}
 	return strings.ReplaceAll(s, "'", "''")
 }
 
-func cellVal(c Cell, mysql bool) string {
+func cellVal(c Cell, dialect string) string {
 	if c.Val == nil {
 		return "NULL"
 	}
-	return "'" + escVal(*c.Val, mysql) + "'"
+	return "'" + escVal(*c.Val, dialect) + "'"
 }
 
-func whereOf(keys []Cell, mysql bool) string {
+func whereOf(keys []Cell, dialect string) string {
 	parts := make([]string, len(keys))
 	for i, k := range keys {
-		parts[i] = quote(k.Col, mysql) + " = " + cellVal(k, mysql)
+		parts[i] = quote(dialect, k.Col) + " = " + cellVal(k, dialect)
 	}
 	return strings.Join(parts, " AND ")
 }
 
 // BuildDataChanges 生成语句，顺序固定为删除 → 更新 → 新增（与前端逐条执行的进度对账用同一顺序）。
-// 没有改动的项会被跳过；返回空切片表示无可执行语句。
-func BuildDataChanges(mysql bool, table string, ch DataChanges) ([]string, error) {
+// 没有改动的项会被跳过；返回空切片表示无可执行语句。dialect 取 ddl.DialectXxx 常量
+func BuildDataChanges(dialect string, table string, ch DataChanges) ([]string, error) {
 	table = strings.TrimSpace(table)
 	if table == "" {
 		return nil, errors.New("表名不能为空")
@@ -73,7 +73,7 @@ func BuildDataChanges(mysql bool, table string, ch DataChanges) ([]string, error
 		if len(d.Keys) == 0 {
 			return nil, errors.New("删除行缺少主键值")
 		}
-		stmts = append(stmts, "DELETE FROM "+quote(table, mysql)+" WHERE "+whereOf(d.Keys, mysql)+";")
+		stmts = append(stmts, "DELETE FROM "+quote(dialect, table)+" WHERE "+whereOf(d.Keys, dialect)+";")
 	}
 	for _, u := range ch.Updates {
 		if len(u.Keys) == 0 {
@@ -84,9 +84,9 @@ func BuildDataChanges(mysql bool, table string, ch DataChanges) ([]string, error
 		}
 		sets := make([]string, len(u.Sets))
 		for i, c := range u.Sets {
-			sets[i] = quote(c.Col, mysql) + " = " + cellVal(c, mysql)
+			sets[i] = quote(dialect, c.Col) + " = " + cellVal(c, dialect)
 		}
-		stmts = append(stmts, "UPDATE "+quote(table, mysql)+" SET "+strings.Join(sets, ", ")+" WHERE "+whereOf(u.Keys, mysql)+";")
+		stmts = append(stmts, "UPDATE "+quote(dialect, table)+" SET "+strings.Join(sets, ", ")+" WHERE "+whereOf(u.Keys, dialect)+";")
 	}
 	for _, ins := range ch.Inserts {
 		if len(ins.Cells) == 0 {
@@ -95,10 +95,10 @@ func BuildDataChanges(mysql bool, table string, ch DataChanges) ([]string, error
 		cols := make([]string, len(ins.Cells))
 		vals := make([]string, len(ins.Cells))
 		for i, c := range ins.Cells {
-			cols[i] = quote(c.Col, mysql)
-			vals[i] = cellVal(c, mysql)
+			cols[i] = quote(dialect, c.Col)
+			vals[i] = cellVal(c, dialect)
 		}
-		stmts = append(stmts, "INSERT INTO "+quote(table, mysql)+" ("+strings.Join(cols, ", ")+") VALUES ("+strings.Join(vals, ", ")+");")
+		stmts = append(stmts, "INSERT INTO "+quote(dialect, table)+" ("+strings.Join(cols, ", ")+") VALUES ("+strings.Join(vals, ", ")+");")
 	}
 	return stmts, nil
 }

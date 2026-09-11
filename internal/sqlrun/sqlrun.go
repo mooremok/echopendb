@@ -70,6 +70,22 @@ func Split(text string) []string {
 				}
 				i++
 			}
+		case c == '$' && dollarTagEnds(r, i, n):
+			// PG 美元引号 $$…$$ / $tag$…$tag$，函数体里的分号不能当语句边界；
+			// 后面找不到合法终结符时按普通字符处理（$1 这类参数占位不受影响）
+			b.WriteRune(c)
+			hasContent = true
+			i++
+			term := []rune("$" + dollarTag(r, i-1, n) + "$")
+			for i < n {
+				if i+len(term) <= n && string(r[i:i+len(term)]) == string(term) {
+					b.WriteString(string(term))
+					i += len(term)
+					break
+				}
+				b.WriteRune(r[i])
+				i++
+			}
 		case c == '-' && i+1 < n && r[i+1] == '-' && (i+2 >= n || isSpace(r[i+2])):
 			// MySQL 要求 -- 后跟空白才算注释；SQLite 两种都当注释。
 			// 不加这个判断会把 "SELECT 1--1" 误当注释吞掉
@@ -113,13 +129,37 @@ func isSpace(r rune) bool {
 	return r == ' ' || r == '\t' || r == '\r' || r == '\n'
 }
 
+// dollarTag 取 r[i]（指向 '$'）处的 "$tag$" 标签（tag 可为空），无闭合 '$' 或 tag
+// 含非法字符时返回空串
+func dollarTag(r []rune, i, n int) string {
+	j := i + 1
+	for j < n && r[j] != '$' {
+		c := r[j]
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_') {
+			return ""
+		}
+		j++
+	}
+	if j >= n {
+		return ""
+	}
+	return string(r[i+1 : j])
+}
+
+// dollarTagEnds 判断 r[i] 的美元引号是否存在合法终结符（即标签后是否真有 '$' 收尾）
+func dollarTagEnds(r []rune, i, n int) bool {
+	return dollarTag(r, i, n) != "" || (i+1 < n && r[i+1] == '$')
+}
+
 // queryWords 这些开头词的语句期望结果集，走 Query；其余走 Exec 返回影响行数。
 // ponytail: 不做"Query 失败回退 Exec"——MySQL 对以 Query 方式提交的写语句照样执行，
 // 回退会导致同一条写语句执行两次；误分类只会报错，不会重复执行。
-// WITH 后跟 INSERT/UPDATE 的写法会被当查询处理而报错，需要时再解析 WITH 之后的顶层动词。
+// with 后跟 INSERT/UPDATE 的写法会被当查询处理而报错，需要时再解析 WITH 之后的顶层动词。
+// table/values 是 PG（MySQL 8+ 也有 table）的查询语法；pragma 只 SQLite 有，互不冲突
 var queryWords = map[string]bool{
 	"select": true, "show": true, "explain": true,
 	"describe": true, "desc": true, "pragma": true, "with": true,
+	"table": true, "values": true,
 }
 
 func isQuery(stmt string) bool {

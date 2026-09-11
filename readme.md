@@ -1,6 +1,6 @@
 <h1><img src="assets/logo.png" width="30" align="middle" alt="EchoPenDB"/> EchoPenDB</h1>
 
-**开源跨平台数据库管理工具 —— MySQL / SQLite，内置 AI 助手。**
+**开源跨平台数据库管理工具 —— MySQL / PostgreSQL / SQLite，内置 AI 助手。**
 
 **仓库地址**：https://github.com/mooremok/echopendb
 
@@ -14,7 +14,7 @@ EchoPenDB 是一个轻量级桌面 GUI 数据库客户端：左侧对象树浏�
 
 ### 连接管理
 
-- 新建 **MySQL** / **SQLite** 数据源：MySQL 填主机、端口、账号、默认库；SQLite 直接选本地 `.db` / `.sqlite` 文件或新建空库
+- 新建 **MySQL** / **PostgreSQL** / **SQLite** 数据源：MySQL/PostgreSQL 填主机、端口、账号、默认库；SQLite 直接选本地 `.db` / `.sqlite` 文件或新建空库
 - 保存前一键**测试连接**，失败给出明确原因
 - 编辑 / 删除数据源（删除二次确认）
 - 连接密码**加密落盘**，不保存明文
@@ -29,7 +29,7 @@ EchoPenDB 是一个轻量级桌面 GUI 数据库客户端：左侧对象树浏�
 ### 表管理与数据编辑
 
 - **表结构查看**：列（类型 / 可空 / 默认 / 键 / 注释）、索引、外键、建表 DDL
-- **可视化建表 / 改表**：表单定义列与索引，自动生成并执行 DDL，兼容 MySQL 与 SQLite 的能力差异
+- **可视化建表 / 改表**：表单定义列与索引，自动生成并执行 DDL，兼容三方数据库的能力差异
 - **数据网格**：分页浏览，列宽拖拽记忆
 - **行内编辑**：双击单元格改值，底层自动生成 `UPDATE` 并确认执行；支持新增行、删除行；结果集来自单表查询且含主键时可直接改值，否则自动只读
 - 删表 / 重命名 / 清空数据等危险操作均有二次确认
@@ -39,7 +39,7 @@ EchoPenDB 是一个轻量级桌面 GUI 数据库客户端：左侧对象树浏�
 - **CodeMirror 6 编辑器**：语法高亮、SQL 自动补全（表名、列名、关键字、库限定名）
 - `Ctrl+Enter` 执行选中语句，未选中执行全部；多语句结果按语句分页签展示，含影响行数与耗时，错误定位到对应页签
 - **右键生成 SQL 模板**：对表右键生成 SELECT / INSERT / UPDATE / DELETE 骨架填入编辑器（除 SELECT 外留占位待补全，不预填假值）
-- **SQL 收藏**：编辑器内选中语句右键收藏，收藏项记录方言 / 库 / 表引用；导入时自动改写——MySQL 把库名前缀换成当前库、SQLite 去掉库名前缀，表名按映射替换；支持搜索
+- **SQL 收藏**：编辑器内选中语句右键收藏，收藏项记录方言 / 库 / 表引用；导入时自动改写——MySQL/PostgreSQL 把库名前缀换成当前库（PG 为 schema）、SQLite 去掉库名前缀，表名按映射替换；支持搜索
 - **工作台状态自动恢复**：SQL 文本、执行目标、结果页签自动保存到用户目录，重启后原样恢复
 - 从聊天记录一键执行 AI 生成的 SQL：自动识别语句中的 `` `库`.`表` `` 限定名并对齐工作台目标库，写操作带红色警示确认
 
@@ -121,7 +121,7 @@ wails build    # 出产物：build/bin/echopendb.exe（Windows 单文件，约 1
 
 - **Wails v2**：Go 方法直接绑定为前端可调用的 API，**不启动任何本地 HTTP 端口**（产品形态零监听；开发期 Vite dev server 固定用 37173 端口且只监听 127.0.0.1，未来新增本地服务一律从 30000–40000 段选取并在此登记）
 - **SQLite 纯 Go 驱动**（`modernc.org/sqlite`，免 CGO）：Windows / macOS / Linux 三平台直接编译、可交叉编译，产物轻量
-- MySQL 走 `go-sql-driver/mysql`；SQLite / MySQL 在元数据层适配各自系统表与 `PRAGMA`
+- MySQL 走 `go-sql-driver/mysql`、PostgreSQL 走 `jackc/pgx`；三方数据库在元数据层适配各自的系统表（MySQL `information_schema`、PG `pg_catalog`、SQLite `sqlite_master` 与 `PRAGMA`）
 - **后端权威校验**：数据合法性（如消息角色、会话 ID、上下文引用）在后端保存时校验，前端只做防呆
 - 前端 React 19 + antd v6，双主题由 CSS 令牌统一驱动；SQL 编辑器为 CodeMirror 6
 - 配置目录遵循各系统标准位置（`os.UserConfigDir`），路径处理全部 `filepath`，无平台特定 API
@@ -157,7 +157,7 @@ cd frontend && npx tsc --noEmit  # 前端类型检查
 
 ## Roadmap
 
-- 更多数据库：PostgreSQL、MariaDB（按驱动接口抽象逐步接入）
+- 更多数据库：MariaDB 等（按驱动接口抽象逐步接入）
 - ER 图：外键关系可视化
 - SQL 格式化、执行历史
 - 数据导出（CSV / INSERT 语句）

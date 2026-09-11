@@ -29,7 +29,7 @@ function AboutView() {
         <div style={{height: '100%', overflowY: 'auto', display: 'flex', flexDirection: 'column',
             alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24}}>
             <img src="/echopendb-logo.svg" alt="EchoPenDB" style={{width: 320, maxWidth: '80%'}}/>
-            <Typography.Text type="secondary">开源跨平台数据库管理工具 —— MySQL / SQLite，内置 AI 助手</Typography.Text>
+            <Typography.Text type="secondary">开源跨平台数据库管理工具 —— MySQL / PostgreSQL / SQLite，内置 AI 助手</Typography.Text>
             <Typography.Text type="secondary">版本 v{APP_VERSION}</Typography.Text>
             <Button type="text" icon={<GithubOutlined/>} onClick={openRepo}
                     style={{fontSize: 14}}>

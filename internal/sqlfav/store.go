@@ -1,6 +1,6 @@
 // SQL 收藏的本地持久化：sqlfavs.json（与数据源/技能同一配置目录）。
-// 收藏是结构化的：除 SQL 文本外记录来源库、引用的表与方言（MySQL/SQLite），
-// 导入时按当前工作台的目标库与表映射改写引用（见 refs.go）。
+// 收藏是结构化的：除 SQL 文本外记录来源库、引用的表与方言，导入时按当前工作台的
+// 目标库与表映射改写引用（见 refs.go）。
 package sqlfav
 
 import (
@@ -20,11 +20,24 @@ type Fav struct {
 	ID        string    `json:"id"`
 	Name      string    `json:"name"`
 	SQL       string    `json:"sql"`
-	Db        string    `json:"db"`     // 收藏时所在的库（来源信息，导入面板展示用）
-	Tables    []string  `json:"tables"` // SQL 里引用到的表（收藏时解析、用户可在确认弹窗里增删）
-	Mysql     bool      `json:"mysql"`  // 收藏自 MySQL（true）还是 SQLite（false），导入面板提示用
+	Db        string    `json:"db"`                // 收藏时所在的库（来源信息，导入面板展示用）
+	Tables    []string  `json:"tables"`            // SQL 里引用到的表（收藏时解析、用户可在确认弹窗里增删）
+	Dialect   string    `json:"dialect,omitempty"` // 来源方言：mysql / postgres / sqlite；空 = 读旧档时按 Mysql 推断
+	Mysql     bool      `json:"mysql"`             // 旧字段：收藏自 MySQL（true）还是 SQLite（false），仅为旧存档兼容保留
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// DialectOf 收藏的来源方言，旧档无 Dialect 时按 Mysql 布尔推断
+func (f Fav) DialectOf() string {
+	switch f.Dialect {
+	case "mysql", "postgres", "sqlite":
+		return f.Dialect
+	}
+	if f.Mysql {
+		return "mysql"
+	}
+	return "sqlite"
 }
 
 type favFile struct {
@@ -98,6 +111,7 @@ func (s *Store) Save(f *Fav) error {
 	if f.Tables == nil {
 		f.Tables = []string{}
 	}
+	f.Mysql = f.DialectOf() == "mysql" // 旧字段与 Dialect 保持一致，双向兼容
 	now := time.Now()
 	if f.ID == "" {
 		f.ID = uuid.NewString()

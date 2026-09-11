@@ -5,11 +5,12 @@ import {indentWithTab} from '@codemirror/commands'
 import {basicSetup} from 'codemirror'
 import {ifNotIn} from '@codemirror/autocomplete'
 import type {Completion, CompletionContext, CompletionResult} from '@codemirror/autocomplete'
-import {MySQL, SQLite, sql} from '@codemirror/lang-sql'
+import {MySQL, PostgreSQL, SQLite, sql} from '@codemirror/lang-sql'
 import {classHighlighter} from '@lezer/highlight'
 import {syntaxHighlighting} from '@codemirror/language'
 import {Button, Dropdown, Typography} from 'antd'
 import {CaretRightOutlined} from '@ant-design/icons'
+import type {Dialect} from '../sqlTemplates'
 
 // 语法高亮走 classHighlighter：只给 token 挂稳定的 tok-* 类、不上色，
 // 颜色全部由 style.css 的 --tok-* 令牌控制（随主题切换）。
@@ -20,14 +21,14 @@ const syntax = syntaxHighlighting(classHighlighter)
 interface Props {
     value: string
     onChange: (v: string) => void
-    mysql: boolean
+    dialect: Dialect
     running: boolean
     onRun: (sqlText: string) => void
     // 右键「收藏选中语句」：传入当前选中文本（仅有选区时菜单项可点）
     onFavorite?: (selected: string) => void
     // 右键「导入收藏 SQL」：弹导入面板（由 Workbench 承载）
     onImport?: () => void
-    // 补全数据：当前库的 表名→列名；MySQL 再给全部库名与当前库名（库名/表名/字段名补全）
+    // 补全数据：当前库的 表名→列名；MySQL/PG 再给全部库（schema）名与当前库名（库/表/字段名补全）
     schema: Record<string, string[]>
     databases: string[]
     currentDb: string
@@ -39,15 +40,16 @@ export interface SqlEditorHandle {
     insertSql: (text: string) => void
 }
 
-// lang-sql 补全结构：MySQL 用嵌套 schema（库名→表→列）+ defaultSchema 把当前库的表提到顶层，
+// lang-sql 补全结构：MySQL/PG 用嵌套 schema（库名→表→列）+ defaultSchema 把当前库的表提到顶层，
 // 打字时顶层出 库名+表名，`别名.`/`表名.` 出列（FROM 别名也会被解析），`库名.` 出该库表；
 // SQLite 单库直接用 表→列 的扁平结构
-function langConfig(mysql: boolean, schema: Record<string, string[]>, databases: string[], currentDb: string) {
-    if (!mysql) return sql({dialect: SQLite, schema})
+function langConfig(dialect: Dialect, schema: Record<string, string[]>, databases: string[], currentDb: string) {
+    if (dialect === 'sqlite') return sql({dialect: SQLite, schema})
+    const cmDialect = dialect === 'mysql' ? MySQL : PostgreSQL
     const ns: Record<string, Record<string, string[]>> = {}
     for (const db of databases) ns[db] = db === currentDb ? schema : {}
     if (currentDb && !(currentDb in ns)) ns[currentDb] = schema
-    return sql({dialect: MySQL, schema: ns, defaultSchema: currentDb || undefined})
+    return sql({dialect: cmDialect, schema: ns, defaultSchema: currentDb || undefined})
 }
 
 // ===== 空位上下文补全：子句关键词后打空格即弹对应列表 =====
@@ -61,12 +63,13 @@ const SILENT_POS = new Set(['limit', 'offset', 'union', 'except', 'intersect'])
 const CLAUSE_RE = /\b(from|join|update|into|use|where|select|set|on|having|and|or|by|order|group|values|limit|offset|union|except|intersect)\b/g
 const REF_RE = /\b(?:from|join|update|into)\s+[`"[]?([\w$]+)/g
 
-function ctxCompletion(mysql: boolean, schema: Record<string, string[]>, databases: string[]) {
+function ctxCompletion(dialect: Dialect, schema: Record<string, string[]>, databases: string[]) {
+    const q = dialect === 'mysql' ? '`' : '"'
     const mk = (label: string, type: string): Completion => /^[A-Za-z_][\w$]*$/.test(label)
         ? {label, type}
-        : {label, type, apply: (mysql ? '`' : '"') + label + (mysql ? '`' : '"')}
+        : {label, type, apply: q + label + q}
     const tables = Object.keys(schema).map(t => mk(t, 'type'))
-    const dbs = mysql ? databases.map(d => mk(d, 'namespace')) : []
+    const dbs = dialect === 'sqlite' ? [] : databases.map(d => mk(d, 'namespace'))
     // 语句里写表名可能大小写与实际不一致，先精确后按小写兜底
     const byLower = new Map(Object.entries(schema).map(([k, v]) => [k.toLowerCase(), v]))
     return ifNotIn(['QuotedIdentifier', 'String', 'LineComment', 'BlockComment', '.'], (ctx: CompletionContext): CompletionResult | null => {
@@ -113,15 +116,15 @@ function ctxCompletion(mysql: boolean, schema: Record<string, string[]>, databas
 // 受控同步：updateListener + valueRef 判断，外部替换（右键模板）不会再触发 onChange。
 // 语言扩展（方言 + 补全数据 + 空位上下文补全源）统一走 langComp，随数据一起重配。
 // 自定义源通过 languageData 的 autocomplete 字段注册，与 sql() 自带的关键词/表名源并存。
-function langExt(mysql: boolean, schema: Record<string, string[]>, databases: string[], currentDb: string) {
-    const src = ctxCompletion(mysql, schema, databases)
+function langExt(dialect: Dialect, schema: Record<string, string[]>, databases: string[], currentDb: string) {
+    const src = ctxCompletion(dialect, schema, databases)
     return [
-        langConfig(mysql, schema, databases, currentDb),
+        langConfig(dialect, schema, databases, currentDb),
         EditorState.languageData.of(() => [{autocomplete: src}]),
     ]
 }
 const SqlEditor = forwardRef<SqlEditorHandle, Props>(function SqlEditor(
-    {value, onChange, mysql, running, onRun, onFavorite, onImport, schema, databases, currentDb},
+    {value, onChange, dialect, running, onRun, onFavorite, onImport, schema, databases, currentDb},
     ref,
 ) {
     const hostRef = useRef<HTMLDivElement>(null)
@@ -190,7 +193,7 @@ const SqlEditor = forwardRef<SqlEditorHandle, Props>(function SqlEditor(
                             return true
                         },
                     }])),
-                    langComp.current.of(langExt(mysql, schema, databases, currentDb)),
+                    langComp.current.of(langExt(dialect, schema, databases, currentDb)),
                     EditorView.updateListener.of(u => {
                         if (u.docChanged && u.state.doc.toString() !== valueRef.current) {
                             onChangeRef.current(u.state.doc.toString())
@@ -287,9 +290,9 @@ const SqlEditor = forwardRef<SqlEditorHandle, Props>(function SqlEditor(
     // 数据源类型 / 补全数据变化时重配语言（方言 + 库表列补全 + 空位上下文补全）
     useEffect(() => {
         viewRef.current?.dispatch({
-            effects: langComp.current.reconfigure(langExt(mysql, schema, databases, currentDb)),
+            effects: langComp.current.reconfigure(langExt(dialect, schema, databases, currentDb)),
         })
-    }, [mysql, schema, databases, currentDb])
+    }, [dialect, schema, databases, currentDb])
 
     return (
         <div style={{

@@ -13,6 +13,11 @@ import {
 } from 'antd'
 import {DeleteOutlined, EditOutlined, PlusOutlined} from '@ant-design/icons'
 import {api, errMsg, SqlFav} from '../api'
+import type {Dialect} from '../sqlTemplates'
+import {DIALECT_LABEL, toDialect} from '../sqlTemplates'
+
+// 收藏来源方言的候选（与数据源方言一致）
+const FAV_DIALECTS: Dialect[] = ['mysql', 'postgres', 'sqlite']
 
 // 系统设置「SQL 收藏」分区：查看 / 管理 / 编辑收藏的 SQL。
 // 收藏编辑弹窗（FavEditModal）同时供 SQL 工作台右键「收藏选中语句」复用：
@@ -66,7 +71,8 @@ export default function FavSqlView() {
                     在 SQL 工作台选中语句右键即可收藏。收藏会记录来源库和引用的表，
                     导入时可把库表引用改写成当前工作台的库与表。
                 </Typography.Paragraph>
-                <Button icon={<PlusOutlined/>} style={{marginBottom: 8}} onClick={() => setEditFav(new SqlFav({mysql: true, tables: []}))}>新增收藏</Button>
+                <Button icon={<PlusOutlined/>} style={{marginBottom: 8}}
+                        onClick={() => setEditFav(new SqlFav({dialect: 'mysql', mysql: true, tables: []}))}>新增收藏</Button>
                 {favs.length === 0 ? (
                     <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有收藏"/>
                 ) : favs.map(f => (
@@ -75,7 +81,9 @@ export default function FavSqlView() {
                         <div style={{flex: 1, minWidth: 0}}>
                             <Typography.Text strong>{f.name}</Typography.Text>
                             <Typography.Paragraph type="secondary" ellipsis={{rows: 1}} style={{marginBottom: 0}}>
-                                <Tag bordered={false} style={{marginRight: 6}}>{f.mysql ? 'MySQL' : 'SQLite'}</Tag>
+                                <Tag bordered={false} style={{marginRight: 6}}>
+                                    {DIALECT_LABEL[toDialect(f.dialect ?? (f.mysql ? 'mysql' : 'sqlite'))]}
+                                </Tag>
                                 {[f.db, ...(f.tables ?? [])].filter(Boolean).join(' · ')}
                             </Typography.Paragraph>
                         </div>
@@ -106,7 +114,7 @@ export function FavEditModal({open, fav, onCancel, onSaved}: {
     const [db, setDb] = useState('')
     const [tables, setTables] = useState<string[]>([])
     const [sql, setSql] = useState('')
-    const [mysql, setMysql] = useState(true)
+    const [dialect, setDialect] = useState<Dialect>('mysql')
 
     useEffect(() => {
         if (!open || !fav) return
@@ -114,7 +122,7 @@ export function FavEditModal({open, fav, onCancel, onSaved}: {
         setDb(fav.db ?? '')
         setTables(fav.tables ?? [])
         setSql(fav.sql ?? '')
-        setMysql(fav.mysql ?? true)
+        setDialect(toDialect(fav.dialect ?? (fav.mysql ? 'mysql' : 'sqlite')))
         if (!fav.id && (fav.sql ?? '').trim() !== '') {
             // 新增：解析选中语句预填表引用；名称给个「动词 · 表名」的初值
             void api.parseSqlRefs(fav.sql).then(refs => {
@@ -136,7 +144,8 @@ export function FavEditModal({open, fav, onCancel, onSaved}: {
         try {
             // 时间字段不传：后端 Save 自己填（空字符串过 JSON 桥会炸 time.Time 的解析）
             await api.saveSqlFav(new SqlFav({
-                id: fav.id, name: name.trim(), sql, db: db.trim(), tables, mysql,
+                id: fav.id, name: name.trim(), sql, db: db.trim(), tables,
+                dialect, mysql: dialect === 'mysql',
             }))
             message.success(fav.id ? '已保存' : '已收藏')
             onSaved?.()
@@ -166,9 +175,10 @@ export function FavEditModal({open, fav, onCancel, onSaved}: {
                 </div>
                 <div>
                     <Typography.Text type="secondary">来源类型</Typography.Text>
-                    <Radio.Group value={mysql} onChange={e => setMysql(e.target.value)}>
-                        <Radio.Button value={true}>MySQL</Radio.Button>
-                        <Radio.Button value={false}>SQLite</Radio.Button>
+                    <Radio.Group value={dialect} onChange={e => setDialect(e.target.value as Dialect)}>
+                        {FAV_DIALECTS.map(d => (
+                            <Radio.Button key={d} value={d}>{DIALECT_LABEL[d]}</Radio.Button>
+                        ))}
                     </Radio.Group>
                 </div>
             </div>

@@ -31,6 +31,9 @@ func TestSplit(t *testing.T) {
 		{"纯注释不算语句", "-- only comment\n; SELECT 1", []string{"SELECT 1"}},
 		{"空输入与空语句", "  ;;; \n\t ", nil},
 		{"末尾无分号", "SELECT 1", []string{"SELECT 1"}},
+		{"PG 美元引号吞分号", "SELECT $$a;b$$", []string{"SELECT $$a;b$$"}},
+		{"PG 带标签美元引号", "SELECT $fn$body; SELECT 1; $fn$", []string{"SELECT $fn$body; SELECT 1; $fn$"}},
+		{"参数占位不被当美元引号", "SELECT $1, $2; SELECT 3", []string{"SELECT $1, $2", "SELECT 3"}},
 	}
 	for _, c := range cases {
 		got := Split(c.in)

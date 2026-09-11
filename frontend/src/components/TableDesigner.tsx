@@ -2,6 +2,7 @@ import {useCallback, useEffect, useState} from 'react'
 import {Alert, App as AntApp, AutoComplete, Button, Checkbox, Input, Modal, Select, Space, Table, Tooltip, Typography} from 'antd'
 import {DeleteOutlined, PlusOutlined} from '@ant-design/icons'
 import {api, ColumnInfo, ddl, errMsg, ForeignKey} from '../api'
+import type {Dialect} from '../sqlTemplates'
 
 // 类型候选（带典型长度参数，选后可继续编辑）。AutoComplete 允许自由输入，
 // 覆盖 ENUM('a','b') 等带参数类型与库里读回的完整类型（如 int unsigned）
@@ -13,12 +14,29 @@ const MYSQL_TYPES = [
     'BINARY(16)', 'VARBINARY(64)', 'TINYBLOB', 'BLOB', 'MEDIUMBLOB', 'LONGBLOB',
     'JSON', 'BIT(1)', 'BOOLEAN',
 ].map(v => ({value: v}))
+const POSTGRES_TYPES = [
+    'SMALLINT', 'INTEGER', 'BIGINT',
+    'NUMERIC(10,2)', 'REAL', 'DOUBLE PRECISION',
+    'CHAR(10)', 'VARCHAR(50)', 'TEXT',
+    'DATE', 'TIME', 'TIMESTAMP', 'TIMESTAMPTZ', 'INTERVAL',
+    'BYTEA', 'JSON', 'JSONB', 'UUID', 'XML',
+    'BOOLEAN', 'INET', 'CIDR', 'SERIAL', 'BIGSERIAL',
+].map(v => ({value: v}))
 const SQLITE_TYPES = ['INTEGER', 'TEXT', 'REAL', 'BLOB', 'NUMERIC', 'BOOLEAN', 'DATE', 'DATETIME'].map(v => ({value: v}))
 
-// 与后端 ddl.typeBase 同口径：取类型主体（丢修饰与参数），判断能否自增
+const DIALECT_TYPES: Record<Dialect, {value: string}[]> = {
+    mysql: MYSQL_TYPES,
+    postgres: POSTGRES_TYPES,
+    sqlite: SQLITE_TYPES,
+}
+
+// 与后端 ddl 同口径：取类型主体（丢修饰与参数），判断能否自增。
+// PG 的 identity 只认 PG 自己的整数类型，TINYINT/MEDIUMINT 是 MySQL 专有
 const INT_BASES = new Set(['tinyint', 'smallint', 'mediumint', 'int', 'integer', 'bigint'])
-function isIntType(t: string): boolean {
-    return INT_BASES.has(t.trim().toLowerCase().split(/[\s(]/)[0])
+const PG_INT_BASES = new Set(['smallint', 'integer', 'bigint'])
+function isIntType(t: string, dialect: Dialect): boolean {
+    const base = t.trim().toLowerCase().split(/[\s(]/)[0]
+    return dialect === 'postgres' ? PG_INT_BASES.has(base) : INT_BASES.has(base)
 }
 
 // 设计器中的一行。origName 非空 = 库里已有的列（改表时作为 diff 基线）
@@ -41,7 +59,7 @@ interface ColRow {
 
 interface Props {
     open: boolean
-    mysql: boolean
+    dialect: Dialect
     alter: boolean
     dsId: string
     dbName: string
@@ -57,9 +75,9 @@ function blankRow(): ColRow {
 }
 
 // 可视化建表/改表。DDL 由后端 BuildTableDDL 按方言生成（含 diff 与方言限制校验），底部实时预览；
-// 预览报错即创建按钮禁用，严格规则（自增限整数且挂主键、MySQL TEXT/BLOB/JSON 不做主键、外键必填完整）
+// 预览报错即创建按钮禁用，严格规则（自增限整数、MySQL 自增挂主键/TEXT 类不做主键、外键必填完整）
 // 都在后端校验，前端只做防呆交互（勾自增自动勾主键、主键锁非空、非整数类型锁自增勾选）
-export default function TableDesigner({open, mysql, alter, dsId, dbName, table, columns, fks, onCancel, onSaved}: Props) {
+export default function TableDesigner({open, dialect, alter, dsId, dbName, table, columns, fks, onCancel, onSaved}: Props) {
     const {message} = AntApp.useApp()
     const [tableName, setTableName] = useState('')
     const [tableComment, setTableComment] = useState('')
@@ -68,7 +86,7 @@ export default function TableDesigner({open, mysql, alter, dsId, dbName, table, 
     const [previewError, setPreviewError] = useState('')
     const [saving, setSaving] = useState(false)
     // 外键引用候选：表列表 + 表→列名（SQLite 改表加不了外键，不加载也不展示）
-    const fkEditable = !alter || mysql
+    const fkEditable = !alter || dialect !== 'sqlite'
     const [refTables, setRefTables] = useState<string[]>([])
     const [refCols, setRefCols] = useState<Record<string, string[]>>({})
 
@@ -107,7 +125,7 @@ export default function TableDesigner({open, mysql, alter, dsId, dbName, table, 
     // 外键半选（选了表没选列）照原样传给后端，由预览报错拦住——不做静默丢弃
     const reqOf = useCallback(() => new ddl.Request({
         alter,
-        mysql,
+        dialect,
         table: tableName,
         comment: tableComment,
         columns: rows.map(r => ({
@@ -129,7 +147,7 @@ export default function TableDesigner({open, mysql, alter, dsId, dbName, table, 
             default: c.default ?? '', comment: c.comment ?? '',
             auto: (c.extra ?? '').includes('auto_increment'),
         })),
-    }), [alter, mysql, tableName, tableComment, rows, columns])
+    }), [alter, dialect, tableName, tableComment, rows, columns])
 
     // 表单任何变化都向后端要一份新 DDL 作实时预览
     useEffect(() => {
@@ -190,7 +208,7 @@ export default function TableDesigner({open, mysql, alter, dsId, dbName, table, 
     }
 
     // 改 SQLite 已有列时锁掉不支持的属性编辑（仅允许改名/删除/新增）
-    const lockedOf = (r: ColRow) => alter && !mysql && r.origName !== undefined
+    const lockedOf = (r: ColRow) => alter && dialect === 'sqlite' && r.origName !== undefined
 
     // 已有单列外键 → 只展示不可改（改/删外键约束走 SQL 工作台）；复合外键不归属单列，不在此展示
     const existingFkByCol: Record<string, ForeignKey> = {}
@@ -213,7 +231,7 @@ export default function TableDesigner({open, mysql, alter, dsId, dbName, table, 
                     size="small" style={{width: '100%'}}
                     value={r.type} disabled={lockedOf(r)}
                     placeholder="选择或输入类型"
-                    options={mysql ? MYSQL_TYPES : SQLITE_TYPES}
+                    options={DIALECT_TYPES[dialect]}
                     filterOption={(input, opt) =>
                         String(opt?.value ?? '').toLowerCase().includes(input.trim().toLowerCase())}
                     onChange={v => patchRow(i, {type: v})}
@@ -238,19 +256,21 @@ export default function TableDesigner({open, mysql, alter, dsId, dbName, table, 
                           onChange={e => patchRow(i, e.target.checked ? {pk: true, nullable: false} : {pk: false})}/>
             ),
         },
-        ...(mysql ? [{
+        ...(dialect !== 'sqlite' ? [{
             title: '自增', width: 60,
-            // 严格规则见后端：只允许整数类型、必须同时是主键、一表一个。前端防呆：非整数类型/
-            // 改表新增列（改表不能加主键）锁掉勾选；勾自增自动补勾主键
+            // 严格规则见后端：限整数类型、一表一个；MySQL 还要求挂主键。前端防呆：非整数类型/
+            // 改表场景按方言锁掉（MySQL 不能新增自增列，PG 不能变更已有列的自增），勾自增自动补勾主键
             render: (_v: unknown, r: ColRow, i: number) => {
-                const intOk = isIntType(r.type)
-                const alterNew = alter && r.origName === undefined
+                const intOk = isIntType(r.type, dialect)
+                const alterLock = dialect === 'mysql' ? r.origName === undefined : r.origName !== undefined
                 return (
-                    <Tooltip title={!intOk ? '自增仅限整数类型（TINYINT/SMALLINT/MEDIUMINT/INT/BIGINT）'
-                        : alterNew ? '改表不能新增自增列（需同时变更主键）' : ''}>
-                        <Checkbox checked={r.auto} disabled={lockedOf(r) || alterNew || !intOk}
+                    <Tooltip title={!intOk ? (dialect === 'postgres'
+                        ? '自增仅限整数类型（SMALLINT/INTEGER/BIGINT）'
+                        : '自增仅限整数类型（TINYINT/SMALLINT/MEDIUMINT/INT/BIGINT）')
+                        : alter && alterLock ? (dialect === 'mysql' ? '改表不能新增自增列（需同时变更主键）' : '改表不能变更已有列的自增属性') : ''}>
+                        <Checkbox checked={r.auto} disabled={lockedOf(r) || (alter && alterLock) || !intOk}
                                   onChange={e => patchRow(i, e.target.checked
-                                      ? {auto: true, pk: true, nullable: false}
+                                      ? {auto: true, pk: dialect === 'mysql', nullable: false}
                                       : {auto: false})}/>
                     </Tooltip>
                 )
@@ -300,7 +320,7 @@ export default function TableDesigner({open, mysql, alter, dsId, dbName, table, 
                        onChange={e => patchRow(i, {default: e.target.value})}/>
             ),
         },
-        ...(mysql ? [{
+        ...(dialect !== 'sqlite' ? [{
             title: '注释', width: 150,
             render: (_v: unknown, r: ColRow, i: number) => (
                 <Input size="small" value={r.comment} disabled={lockedOf(r)}
@@ -331,7 +351,7 @@ export default function TableDesigner({open, mysql, alter, dsId, dbName, table, 
                 <span>表名</span>
                 <Input style={{width: 200}} value={tableName} disabled={alter}
                        placeholder="table_name" onChange={e => setTableName(e.target.value)}/>
-                {mysql && !alter && (
+                {dialect !== 'sqlite' && !alter && (
                     <>
                         <span>表注释</span>
                         <Input style={{width: 220}} value={tableComment}
@@ -342,7 +362,7 @@ export default function TableDesigner({open, mysql, alter, dsId, dbName, table, 
                     添加列
                 </Button>
             </Space>
-            {alter && !mysql && (
+            {alter && dialect === 'sqlite' && (
                 <Alert type="info" showIcon style={{marginBottom: 8}}
                        message="SQLite 仅支持新增/删除列、修改列名（已有列的其他属性已锁定）"/>
             )}

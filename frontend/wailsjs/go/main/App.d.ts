@@ -61,7 +61,7 @@ export function ParseSqlRefs(arg1:string):Promise<sqlfav.Refs>;
 
 export function PickSQLiteFile():Promise<string>;
 
-export function RewriteSqlRefs(arg1:string,arg2:boolean,arg3:string,arg4:Record<string, string>):Promise<string>;
+export function RewriteSqlRefs(arg1:string,arg2:string,arg3:string,arg4:Record<string, string>):Promise<string>;
 
 export function SaveAiChatState(arg1:ai.ChatState):Promise<void>;
 

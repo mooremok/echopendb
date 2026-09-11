@@ -5,8 +5,8 @@ import {MoonOutlined, SettingOutlined, SunOutlined} from '@ant-design/icons'
 import {api, errMsg, EventsOn, WindowMinimise, WindowToggleMaximise, Quit, WindowIsMaximised, writeClientLog} from './api'
 import type {DataSource} from './api'
 import {useTheme} from './theme'
-import type {SQLKind} from './sqlTemplates'
-import {quoteIdent} from './sqlTemplates'
+import type {Dialect, SQLKind} from './sqlTemplates'
+import {quoteIdent, toDialect} from './sqlTemplates'
 import ObjectTree from './components/ObjectTree'
 import type {ChatCtxTarget, TableTarget, TreeHandle} from './components/ObjectTree'
 import DataSourceModal from './components/DataSourceModal'
@@ -200,8 +200,8 @@ export default function App() {
         workbenchRef.current?.applyTemplate(t.dsId, t.dbName, t.tableName, kind)
     }, [])
 
-    const mysqlOf = useCallback(
-        (dsId: string) => dataSources.some(d => d.id === dsId && d.type === 'mysql'),
+    const dialectOf = useCallback(
+        (dsId: string): Dialect => toDialect(dataSources.find(d => d.id === dsId)?.type),
         [dataSources],
     )
 
@@ -232,7 +232,7 @@ export default function App() {
     }, [])
 
     const handleDropTable = useCallback((t: TableTarget, isView: boolean) => {
-        const mysql = mysqlOf(t.dsId)
+        const dialect = dialectOf(t.dsId)
         modal.confirm({
             title: `删除${isView ? '视图' : '表'}「${t.tableName}」？`,
             content: '该操作不可恢复',
@@ -241,7 +241,7 @@ export default function App() {
             cancelText: '取消',
             onOk: async () => {
                 try {
-                    const sql = `DROP ${isView ? 'VIEW' : 'TABLE'} ${quoteIdent(t.tableName, mysql)};`
+                    const sql = `DROP ${isView ? 'VIEW' : 'TABLE'} ${quoteIdent(t.tableName, dialect)};`
                     await runDDL(t.dsId, t.dbName, sql)
                     message.success('已删除')
                     const key = `t:${t.dsId}/${t.dbName}/${t.tableName}`
@@ -253,10 +253,10 @@ export default function App() {
                 }
             },
         })
-    }, [modal, message, mysqlOf, runDDL])
+    }, [modal, message, dialectOf, runDDL])
 
     const handleTruncateTable = useCallback((t: TableTarget) => {
-        const mysql = mysqlOf(t.dsId)
+        const dialect = dialectOf(t.dsId)
         modal.confirm({
             title: `清空表「${t.tableName}」的全部数据？`,
             content: '该操作不可恢复',
@@ -266,9 +266,9 @@ export default function App() {
             onOk: async () => {
                 try {
                     // SQLite 无 TRUNCATE，DELETE FROM 语义相同
-                    const sql = mysql
-                        ? `TRUNCATE TABLE ${quoteIdent(t.tableName, true)};`
-                        : `DELETE FROM ${quoteIdent(t.tableName, false)};`
+                    const sql = dialect === 'sqlite'
+                        ? `DELETE FROM ${quoteIdent(t.tableName, dialect)};`
+                        : `TRUNCATE TABLE ${quoteIdent(t.tableName, dialect)};`
                     const rs = await runDDL(t.dsId, t.dbName, sql)
                     message.success(`已清空（影响 ${rs[0]?.affected ?? 0} 行）`)
                 } catch (e) {
@@ -276,7 +276,7 @@ export default function App() {
                 }
             },
         })
-    }, [modal, message, mysqlOf, runDDL])
+    }, [modal, message, dialectOf, runDDL])
 
     const handleRenameTable = useCallback((t: TableTarget) => {
         setRenameTarget(t)
@@ -292,10 +292,10 @@ export default function App() {
             return
         }
         try {
-            const mysql = mysqlOf(t.dsId)
-            const sql = mysql
-                ? `RENAME TABLE ${quoteIdent(t.tableName, true)} TO ${quoteIdent(name, true)};`
-                : `ALTER TABLE ${quoteIdent(t.tableName, false)} RENAME TO ${quoteIdent(name, false)};`
+            const dialect = dialectOf(t.dsId)
+            const sql = dialect === 'mysql'
+                ? `RENAME TABLE ${quoteIdent(t.tableName, dialect)} TO ${quoteIdent(name, dialect)};`
+                : `ALTER TABLE ${quoteIdent(t.tableName, dialect)} RENAME TO ${quoteIdent(name, dialect)};`
             await runDDL(t.dsId, t.dbName, sql)
             message.success('已重命名')
             const oldKey = `t:${t.dsId}/${t.dbName}/${t.tableName}`
@@ -311,7 +311,7 @@ export default function App() {
         }
     }
 
-    const createMysql = createTarget ? mysqlOf(createTarget.dsId) : false
+    const createDialect = createTarget ? dialectOf(createTarget.dsId) : 'mysql'
 
     // AI 面板上下文跟随活跃页签：表页签带表名，SQL 工作台退回其执行目标
     const activeTableTab = activeTab.startsWith('t:') ? tableTabs.find(x => x.key === activeTab) : undefined
@@ -321,14 +321,14 @@ export default function App() {
             dsName: dataSources.find(d => d.id === activeTableTab.dsId)?.name ?? activeTableTab.dsId,
             dbName: activeTableTab.dbName,
             tableName: activeTableTab.tableName,
-            mysql: mysqlOf(activeTableTab.dsId),
+            dialect: dialectOf(activeTableTab.dsId),
         }
         : wbTarget
             ? {
                 ...wbTarget,
                 dsName: dataSources.find(d => d.id === wbTarget.dsId)?.name ?? wbTarget.dsId,
                 tableName: null,
-                mysql: mysqlOf(wbTarget.dsId),
+                dialect: dialectOf(wbTarget.dsId),
             }
             : null
 
@@ -437,7 +437,7 @@ export default function App() {
                                     dsId={t.dsId}
                                     dbName={t.dbName}
                                     tableName={t.tableName}
-                                    mysql={mysqlOf(t.dsId)}
+                                    dialect={dialectOf(t.dsId)}
                                     isView={t.isView}
                                     view={t.view}
                                     onView={v => setTableTabs(prev =>
@@ -499,7 +499,7 @@ export default function App() {
             )}
             <TableDesigner
                 open={createTarget !== null}
-                mysql={createMysql}
+                dialect={createDialect}
                 alter={false}
                 dsId={createTarget?.dsId ?? ''}
                 dbName={createTarget?.dbName ?? ''}

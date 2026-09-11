@@ -41,7 +41,7 @@ func TestRewriteRefs(t *testing.T) {
 	cases := []struct {
 		name     string
 		sql      string
-		mysql    bool
+		dialect  string
 		targetDb string
 		tableMap map[string]string
 		want     string
@@ -49,54 +49,60 @@ func TestRewriteRefs(t *testing.T) {
 		{
 			"限定前缀换库+表映射",
 			"SELECT * FROM olddb.users",
-			true, "newdb", map[string]string{"users": "members"},
+			"mysql", "newdb", map[string]string{"users": "members"},
 			"SELECT * FROM newdb.members",
 		},
 		{
 			"裸表名映射保留原引号",
 			"SELECT * FROM `users` WHERE id = 1",
-			true, "newdb", map[string]string{"users": "members"},
+			"mysql", "newdb", map[string]string{"users": "members"},
 			"SELECT * FROM `members` WHERE id = 1",
 		},
 		{
 			"未映射的表原样保留",
 			"SELECT * FROM users JOIN roles ON 1 = 1",
-			true, "newdb", map[string]string{"users": "members"},
+			"mysql", "newdb", map[string]string{"users": "members"},
 			"SELECT * FROM members JOIN roles ON 1 = 1",
 		},
 		{
 			"SQLite 目标删掉库前缀",
 			"SELECT * FROM olddb.users",
-			false, "", map[string]string{},
+			"sqlite", "", map[string]string{},
 			"SELECT * FROM users",
+		},
+		{
+			"PG 目标限定前缀换成当前 schema",
+			"SELECT * FROM old_schema.users",
+			"postgres", "public", nil,
+			"SELECT * FROM public.users",
 		},
 		{
 			"MySQL 目标无当前库时前缀保留",
 			"SELECT * FROM olddb.users",
-			true, "", nil,
+			"mysql", "", nil,
 			"SELECT * FROM olddb.users",
 		},
 		{
 			"多条引用分别改写",
 			"UPDATE t1 SET a = 1; SELECT * FROM `t2`;",
-			false, "", map[string]string{"t1": "x1", "t2": "x2"},
+			"sqlite", "", map[string]string{"t1": "x1", "t2": "x2"},
 			"UPDATE x1 SET a = 1; SELECT * FROM `x2`;",
 		},
 		{
 			"DROP IF EXISTS 的表也能映射",
 			"DROP TABLE IF EXISTS t1",
-			false, "", map[string]string{"t1": "t2"},
+			"sqlite", "", map[string]string{"t1": "t2"},
 			"DROP TABLE IF EXISTS t2",
 		},
 		{
 			"限定前缀带引号时新库沿用同款引号",
 			"SELECT * FROM `olddb`.`users`",
-			true, "newdb", nil,
+			"mysql", "newdb", nil,
 			"SELECT * FROM `newdb`.`users`",
 		},
 	}
 	for _, c := range cases {
-		got := RewriteRefs(c.sql, c.mysql, c.targetDb, c.tableMap)
+		got := RewriteRefs(c.sql, c.dialect, c.targetDb, c.tableMap)
 		if got != c.want {
 			t.Errorf("%s: RewriteRefs = %q, want %q", c.name, got, c.want)
 		}

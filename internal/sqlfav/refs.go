@@ -132,8 +132,10 @@ func ParseRefs(sqlText string) Refs {
 }
 
 // RewriteRefs 按当前工作台改写库表引用后返回新 SQL。
-// mysql = 目标数据源是否 MySQL；targetDb = 工作台当前库；tableMap = 旧表名 → 新表名。
-func RewriteRefs(sqlText string, mysql bool, targetDb string, tableMap map[string]string) string {
+// dialect = 目标数据源方言（ddl.DialectMysql 等取值）；targetDb = 工作台当前库
+// （PG 为 schema）；tableMap = 旧表名 → 新表名。
+// MySQL/PG 支持限定名：前缀替换为当前库；SQLite 无跨库限定名，前缀整个删掉
+func RewriteRefs(sqlText string, dialect string, targetDb string, tableMap map[string]string) string {
 	if tableMap == nil {
 		tableMap = map[string]string{}
 	}
@@ -148,7 +150,7 @@ func RewriteRefs(sqlText string, mysql bool, targetDb string, tableMap map[strin
 		b.WriteString(sqlText[last:segEnd])
 		if r.dbFrom >= 0 {
 			switch {
-			case !mysql:
+			case dialect == "sqlite":
 				// SQLite 目标：删掉整个前缀（连同 . 一起），表名直接顶上
 			case targetDb == "":
 				b.WriteString(sqlText[r.dbFrom:r.dbTo]) // 无目标库可写就保留原样

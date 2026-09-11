@@ -3,15 +3,16 @@ import {Compartment, EditorState, Prec} from '@codemirror/state'
 import {EditorView, keymap, placeholder} from '@codemirror/view'
 import {history, historyKeymap} from '@codemirror/commands'
 import {autocompletion, acceptCompletion, closeBrackets, ifNotIn, type CompletionResult} from '@codemirror/autocomplete'
-import {MySQL, SQLite, sql} from '@codemirror/lang-sql'
+import {MySQL, PostgreSQL, SQLite, sql} from '@codemirror/lang-sql'
 import {classHighlighter} from '@lezer/highlight'
 import {syntaxHighlighting} from '@codemirror/language'
 import {Button, Tooltip} from 'antd'
 import {CloseCircleOutlined, SearchOutlined} from '@ant-design/icons'
+import type {Dialect} from '../sqlTemplates'
 import {fragPlan} from '../sqlTemplates'
 
 interface Props {
-    mysql: boolean
+    dialect: Dialect
     dbName: string
     tableName: string
     columns: string[] // 当前表的列名（字段联想数据源）
@@ -26,13 +27,15 @@ const syntax = syntaxHighlighting(classHighlighter)
 // 方言 + 单表 schema（`表名.` 前缀也能出列）；字段/关键词联想源复用 SqlEditor 的
 // 「空格即弹」模式：打词中只补字段（关键词让给 lang-sql 自带源），空格后字段+连接关键词，
 // 候选计算在 sqlTemplates.fragPlan（纯函数，带自检）
-function langExt(mysql: boolean, dbName: string, tableName: string, columns: string[]) {
+function langExt(dialect: Dialect, dbName: string, tableName: string, columns: string[]) {
     const schema = {[tableName]: columns}
-    const lang = mysql
+    const lang = dialect === 'mysql'
         ? sql({dialect: MySQL, schema: {[dbName]: schema}, defaultSchema: dbName || undefined})
-        : sql({dialect: SQLite, schema})
+        : dialect === 'postgres'
+            ? sql({dialect: PostgreSQL, schema: {[dbName]: schema}, defaultSchema: dbName || undefined})
+            : sql({dialect: SQLite, schema})
     const src = ifNotIn(['QuotedIdentifier', 'String', 'LineComment', 'BlockComment', '.'], (ctx): CompletionResult | null => {
-        const plan = fragPlan(ctx.state.doc.sliceString(0, ctx.pos), columns, mysql)
+        const plan = fragPlan(ctx.state.doc.sliceString(0, ctx.pos), columns, dialect)
         if (plan.options.length === 0) return null
         return {
             options: plan.options.map(o => o.quoted === undefined
@@ -83,7 +86,7 @@ const theme = EditorView.theme({
 
 // 表数据页的 WHERE 过滤输入：单行 CodeMirror（SQL 高亮 + 字段/关键词联想），左侧 WHERE
 // 标签声明前缀已内置。受控同步 / compartment 重配 与 SqlEditor 同一套
-export default function WhereInput({mysql, dbName, tableName, columns, value, onChange, onApply}: Props) {
+export default function WhereInput({dialect, dbName, tableName, columns, value, onChange, onApply}: Props) {
     const hostRef = useRef<HTMLDivElement>(null)
     const viewRef = useRef<EditorView | undefined>(undefined)
     const langComp = useRef(new Compartment)
@@ -104,7 +107,7 @@ export default function WhereInput({mysql, dbName, tableName, columns, value, on
                     autocompletion(),
                     syntax,
                     placeholder('如 id > 100 AND name LIKE \'a%\''),
-                    langComp.current.of(langExt(mysql, dbName, tableName, columns)),
+                    langComp.current.of(langExt(dialect, dbName, tableName, columns)),
                     keymap.of(historyKeymap),
                     // Enter：补全弹层开着先收补全，否则应用过滤
                     Prec.high(keymap.of([{
@@ -151,8 +154,8 @@ export default function WhereInput({mysql, dbName, tableName, columns, value, on
 
     // 库类型 / 表 / 列集变化时重配（方言 + 字段联想）
     useEffect(() => {
-        viewRef.current?.dispatch({effects: langComp.current.reconfigure(langExt(mysql, dbName, tableName, columns))})
-    }, [mysql, dbName, tableName, columns])
+        viewRef.current?.dispatch({effects: langComp.current.reconfigure(langExt(dialect, dbName, tableName, columns))})
+    }, [dialect, dbName, tableName, columns])
 
     return (
         <div className="where-input">
